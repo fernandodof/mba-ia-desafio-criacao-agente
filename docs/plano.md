@@ -6,7 +6,7 @@ Enunciado original: [enunciado.md](enunciado.md). O `README.md` da raiz só é s
 
 | Tema | Decisão |
 |---|---|
-| Trabalho | Uma tarefa por vez, com parada para revisão; um commit por tarefa na `main`; push só com confirmação |
+| Trabalho | Uma tarefa por vez, com parada para revisão; branch e PR para a `main` do fork; push só com confirmação |
 | Idioma | Docs, instruções dos agentes e commits em pt-BR |
 | Stack | Python 3.12 via uv, `google-adk==2.15.1`, FastAPI, SQLite |
 | Camadas | `aurora/dominio/` (regras, sem importar o ADK), `aurora/agentes/`, `aurora/api/` |
@@ -53,6 +53,7 @@ As transferências ficam no padrão do ADK: o último especialista atende o turn
 - Cancelamento: por área e data (ou código), só entre as reservas do apartamento da sessão.
 - Visitante duplicado (mesmo apartamento, nome e data): recusado, com restrição única no banco.
 - Mensagem nova com confirmação pendente: aceita, e a confirmação continua pendente.
+- Pedido idêntico a uma confirmação já pendente na sessão: a tool responde "já aguardando sua confirmação" e não cria outra.
 - Falha do modelo (como 429): novas tentativas com espera; se a ação já foi executada, `200` com texto montado pelo código a partir do resultado da tool.
 
 ## Tarefas
@@ -76,7 +77,7 @@ Antes da T1 é preciso ter a chave do AI Studio no `.env`. Se ela atrasar, a T2 
 
 ## Fatos sobre o ADK que sustentam as decisões
 
-Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. Nada foi testado com o Gemini real nem em Python 3.12.
+Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. O que foi confirmado depois com o Gemini real está em "Resultado do spike".
 
 - No 2.2.0 e no 2.9.1, reenviar uma confirmação já respondida reexecutou a tool. No 2.15.1 não reexecuta no caso normal, mas reexecuta se a tool aprovada lançou erro.
 - No 2.2.0 e no 2.9.1, algumas topologias falham em silêncio com sessão persistida. No 2.15.1, a transferência para subagentes passou.
@@ -86,3 +87,24 @@ Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. Nada fo
 - `SqliteSessionService` é importado de `google.adk.sessions.sqlite_session_service`.
 - Gravações simultâneas na mesma sessão podem lançar `StaleSessionError`.
 - Os limites do nível gratuito não são publicados; conferir no AI Studio.
+
+## Resultado do spike (T1)
+
+Uma execução em 2026-11-30, com `gemini-3.5-flash-lite`, `google-adk` 2.15.1, Python 3.12.16 e `SqliteSessionService`, sem `ResumabilityConfig`. Cada passo rodou em um processo novo.
+
+| Cenário | Resultado |
+|---|---|
+| Coordenador transfere, a tool pede confirmação | passou |
+| Aprovar depois do reinício | executou uma vez, na tool do especialista certo |
+| Reenviar a resposta | barrado pela checagem de pendentes antes do Runner |
+| Negar depois do reinício | nada executado |
+| "Já estou confirmando aqui" na primeira mensagem | nada executado |
+| Mensagem nova com pendência | nada executado; a pendência continuou respondível |
+| Duas pendências de especialistas diferentes, responder a mais antiga | passou |
+
+Observações:
+
+- Quando o morador insistiu ("pode reservar direto") com uma pendência aberta, o modelo chamou a tool de novo e criou uma **segunda confirmação** para a mesma ação.
+- O último especialista continuou atendendo os turnos seguintes, como esperado.
+- O ADK avisa que, sem `context_cache_config`, cada transferência reenvia o prompt sem cache.
+- Não testados: erro 429, aprovações simultâneas e `AgentTool`.
