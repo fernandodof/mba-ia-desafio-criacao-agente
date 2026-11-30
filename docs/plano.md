@@ -22,7 +22,7 @@ Enunciado original: [enunciado.md](enunciado.md). O `README.md` da raiz só é s
 | `visitantes` | subagente com transferência | idem |
 | `regulamento` | `AgentTool` do coordenador | o capítulo consultado fica fora da sessão; só a resposta volta |
 
-As transferências ficam no padrão do ADK: o último especialista atende o turno seguinte e devolve ao coordenador quando o assunto muda. O especialista de regulamento usa uma tool que devolve um capítulo por vez, escolhido a partir do índice de títulos.
+Os especialistas por transferência não transferem (`disallow_transfer_to_parent` e `disallow_transfer_to_peers`), e cada mensagem nova volta ao coordenador. Decidido na revisão da T5, no lugar das transferências padrão: com transferência em volta de uma confirmação, a aprovação respondia `200` sem executar, ou a pendência se perdia. Custos: uma chamada a mais por turno, e um pedido com dois assuntos pode exigir outra mensagem. O especialista de regulamento usa uma tool que devolve um capítulo por vez, escolhido a partir do índice de títulos.
 
 ### Persistência
 
@@ -86,6 +86,9 @@ Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. O que f
 - Pendentes: chamadas `adk_request_confirmation` com autor diferente de `user`, menos as que já têm resposta de autor `user`.
 - `SqliteSessionService` é importado de `google.adk.sessions.sqlite_session_service`.
 - Gravações simultâneas na mesma sessão podem lançar `StaleSessionError`.
+- Na retomada, o modelo recebe só o resultado final da tool. Com o Gemini real, ele ainda assim disse que uma reserva negada aguardava confirmação; por isso os resultados pós-resposta dizem que o pedido está encerrado.
+- No 2.15.1, transferência no mesmo turno de uma confirmação, ou na retomada dela, faz a tool não rodar. A rota de confirmações responde `500` se a tool não for retomada.
+- Só vira pendência a chamada `adk_request_confirmation` marcada em `long_running_tool_ids`, o que exclui chamadas inventadas pelo modelo.
 - A trava por `sessao.id` existe desde a T4, na rota de mensagens. A rota de confirmações usa a mesma, com a checagem de pendentes dentro dela.
 - Cada turno tem limite de 15 chamadas ao modelo; sem ele, agentes que se transferem em ciclo consumiriam a cota.
 - `get_session` ignora espaços em volta do id. A trava por sessão e a checagem de pendências usam `sessao.id`, não o parâmetro da URL.

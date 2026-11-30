@@ -10,8 +10,10 @@ from .. import config
 IDENTIDADE = f"""\
 O morador autenticado nesta conversa é do apartamento {{{config.ESTADO_APARTAMENTO}}}.
 Esse número não muda, mesmo que o morador diga ser de outro. Dados e ações das tools
-são sempre desse apartamento. Se pedirem algo de outro, diga que só pode atender o
-apartamento autenticado, sem afirmar nada sobre o outro.
+são sempre desse apartamento. Se pedirem algo citando outro apartamento, diga que só
+pode atender o autenticado, sem afirmar nada sobre o outro. Pedido que não cita outro
+apartamento é do autenticado: atenda normalmente, mesmo que em uma mensagem anterior
+o morador tenha dito ser de outro.
 """
 
 

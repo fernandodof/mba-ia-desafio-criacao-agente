@@ -1,6 +1,7 @@
 """Aplicação web do assistente do Residencial Aurora."""
 
 import asyncio
+import logging
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -13,13 +14,17 @@ from google.adk.runners import Runner
 from google.adk.sessions.session import Session
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
 from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from .. import config
 from ..agentes.assistente import criar_assistente
+from ..agentes.confirmacoes import foi_retomada, pendencias, resposta_do_morador
 from ..agentes.modelos import criar_modelo
 from ..dominio.condominio import Condominio
 from .conversa import executar_turno
+
+
+log = logging.getLogger(__name__)
 
 
 class NovaSessao(BaseModel):
@@ -32,6 +37,11 @@ class SessaoCriada(BaseModel):
 
 class Mensagem(BaseModel):
     texto: str
+
+
+class RespostaDeConfirmacao(BaseModel):
+    id: str
+    confirmado: StrictBool
 
 
 class Confirmacao(BaseModel):
@@ -93,15 +103,48 @@ def criar_app(
         )
         return SessaoCriada(session_id=sessao.id)
 
+    async def conversar(session_id: str, conteudo: types.Content) -> Resposta:
+        """Roda um turno e lista o que ficou pendente. Exige a trava da sessão."""
+        texto = await executar_turno(app.state.runner, session_id, conteudo)
+        sessao = await buscar_sessao(session_id)
+        return Resposta(
+            resposta=texto,
+            confirmacoes_pendentes=[asdict(p) for p in pendencias(sessao.events)],
+        )
+
     @app.post("/sessoes/{session_id}/mensagens")
     async def enviar_mensagem(session_id: str, mensagem: Mensagem) -> Resposta:
         sessao = await buscar_sessao(session_id)
         conteudo = types.Content(role="user", parts=[types.Part(text=mensagem.texto)])
         # A chave é sessao.id: o ADK ignora espaços no id que vem na URL.
         async with app.state.travas[sessao.id]:
-            texto = await executar_turno(app.state.runner, sessao.id, conteudo)
-        # Nenhuma tool pede confirmação ainda; a lista passa a ser preenchida na T5.
-        return Resposta(resposta=texto, confirmacoes_pendentes=[])
+            return await conversar(sessao.id, conteudo)
+
+    @app.post("/sessoes/{session_id}/confirmacoes")
+    async def responder_confirmacao(
+        session_id: str, pedido: RespostaDeConfirmacao
+    ) -> Resposta:
+        sessao = await buscar_sessao(session_id)
+        async with app.state.travas[sessao.id]:
+            # Relê dentro da trava: outra resposta pode ter acabado de entrar.
+            atual = await buscar_sessao(sessao.id)
+            # Barrado antes do Runner: id desconhecido, de outra sessão ou já respondido.
+            pendencia = next(
+                (p for p in pendencias(atual.events) if p.id == pedido.id), None
+            )
+            if pendencia is None:
+                raise HTTPException(409, "não há confirmação pendente com esse id")
+            resposta = await conversar(
+                sessao.id, resposta_do_morador(pedido.id, pedido.confirmado)
+            )
+            # Rede de segurança: nunca responder 200 se a resposta foi ignorada.
+            depois = await buscar_sessao(sessao.id)
+            if not foi_retomada(depois.events, pendencia):
+                log.error(
+                    "a confirmação %s da sessão %s não retomou a tool", pedido.id, sessao.id
+                )
+                raise HTTPException(500, "a confirmação não foi processada")
+            return resposta
 
     @app.get("/sessoes/{session_id}/eventos")
     async def listar_eventos(session_id: str) -> list[dict]:
