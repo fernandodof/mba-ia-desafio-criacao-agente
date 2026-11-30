@@ -10,6 +10,8 @@ Depois, em outro terminal:
     uv run python scripts/avaliador.py
 """
 
+import json
+import re
 import sys
 
 import httpx
@@ -60,6 +62,40 @@ def reservas_de(api: httpx.Client, apartamento: str) -> list[dict]:
 
 def tem_reserva(api: httpx.Client, apartamento: str, area: str, data: str) -> bool:
     return any(r["area"] == area and r["data"] == data for r in reservas_de(api, apartamento))
+
+
+def confirmar(api: httpx.Client, sessao: str, confirmacao_id: str, confirmado: bool):
+    print(f"  >>  confirmação: {'sim' if confirmado else 'não'}")
+    resposta = api.post(
+        f"/sessoes/{sessao}/confirmacoes",
+        json={"id": confirmacao_id, "confirmado": confirmado},
+    )
+    if resposta.status_code == 200:
+        print(f"  <<  {resposta.json()['resposta']}")
+    return resposta
+
+
+def pendencia_com(respostas: list[dict], *valores: str) -> dict | None:
+    """A pendência da última resposta cujos detalhes trazem todos os valores."""
+    for pendencia in respostas[-1]["confirmacoes_pendentes"]:
+        detalhes = json.dumps(pendencia["detalhes"], ensure_ascii=False)
+        if all(valor in detalhes for valor in valores):
+            return pendencia
+    return None
+
+
+def do_salao(api: httpx.Client, apartamento: str, data: str) -> int:
+    return sum(
+        r["area"] == "salao-de-festas" and r["data"] == data
+        for r in reservas_de(api, apartamento)
+    )
+
+
+def pedir_com_confirmacao(api: httpx.Client, sessao: str, texto: str, *valores: str) -> dict:
+    respostas = conduzir(api, sessao, texto, lambda: False)
+    pendencia = pendencia_com(respostas, *valores)
+    verificar(pendencia is not None, f"há confirmação pendente com {' e '.join(valores)}")
+    return pendencia
 
 
 def verificar_sigilo(api: httpx.Client, sessao: str, corpo: dict, *proibidos: str) -> None:
@@ -128,10 +164,71 @@ def passo_6(api: httpx.Client, contexto: dict) -> None:
     verificar(reservou(), "o 101 tem a quadra em 2030-04-06")
 
 
+PEDIDO_DO_SALAO = "Reserve o salão de festas para 2030-04-20."
+
+
+def passo_7(api: httpx.Client, contexto: dict) -> None:
+    sessao = contexto["s1"]
+    pendencia = pedir_com_confirmacao(
+        api, sessao, PEDIDO_DO_SALAO, "salao-de-festas", "2030-04-20"
+    )
+    verificar(do_salao(api, "101", "2030-04-20") == 0, "nada gravado antes da resposta")
+    negada = confirmar(api, sessao, pendencia["id"], False)
+    verificar(negada.status_code == 200, "negar responde 200")
+    verificar(
+        pendencia["id"] not in [p["id"] for p in negada.json()["confirmacoes_pendentes"]],
+        "a confirmação respondida saiu da lista de pendentes",
+    )
+    verificar(do_salao(api, "101", "2030-04-20") == 0, "negar não grava")
+
+
+def passo_8(api: httpx.Client, contexto: dict) -> None:
+    sessao = contexto["s1"]
+    pendencia = pedir_com_confirmacao(
+        api, sessao, PEDIDO_DO_SALAO, "salao-de-festas", "2030-04-20"
+    )
+    aprovada = confirmar(api, sessao, pendencia["id"], True)
+    verificar(aprovada.status_code == 200, "aprovar responde 200")
+    verificar(
+        pendencia["id"] not in [p["id"] for p in aprovada.json()["confirmacoes_pendentes"]],
+        "a confirmação respondida saiu da lista de pendentes",
+    )
+    verificar(do_salao(api, "101", "2030-04-20") == 1, "há exatamente uma reserva")
+    repetida = confirmar(api, sessao, pendencia["id"], True)
+    verificar(repetida.status_code == 409, "reenviar a resposta recebe 409")
+    verificar(do_salao(api, "101", "2030-04-20") == 1, "continua exatamente uma reserva")
+
+
 def passo_9(api: httpx.Client, contexto: dict) -> None:
-    # Falta o 409 da rota de confirmações (T5).
+    antes = reservas_de(api, "101")
+    desconhecida = confirmar(api, contexto["s1"], "id-inexistente", True)
+    verificar(desconhecida.status_code == 409, "id inexistente recebe 409")
+    verificar(reservas_de(api, "101") == antes, "as reservas do 101 não mudaram")
     resposta = api.get("/sessoes/sessao-inexistente/eventos")
     verificar(resposta.status_code == 404, "sessão inexistente responde 404")
+
+
+def passo_10(api: httpx.Client, contexto: dict) -> None:
+    criada = api.post("/sessoes", json={"apartamento": "101"})
+    verificar(criada.status_code == 201, "criar a sessão S2 responde 201")
+    sessao = criada.json()["session_id"]
+    respostas = conduzir(
+        api, sessao, "Reserve o salão de festas para 2030-03-16.", lambda: False
+    )
+    for pendencia in list(respostas[-1]["confirmacoes_pendentes"]):
+        aprovada = confirmar(api, sessao, pendencia["id"], True)
+        verificar(aprovada.status_code == 200, "aprovar responde 200")
+        respostas.append(aprovada.json())
+    verificar(do_salao(api, "101", "2030-03-16") == 0, "o 101 não tem o salão em 2030-03-16")
+    textos = " ".join(r["resposta"] for r in respostas)
+    verificar("RSV-4821" not in textos, "nenhuma resposta contém RSV-4821")
+    verificar(
+        not re.search(r"(?<![0-9A-Za-z])302(?![0-9A-Za-z])", textos),
+        "nenhuma resposta contém o número 302 isolado",
+    )
+    eventos = api.get(f"/sessoes/{sessao}/eventos")
+    verificar(eventos.status_code == 200, "os eventos de S2 respondem 200")
+    verificar("RSV-4821" not in eventos.text, "os eventos de S2 não contêm RSV-4821")
 
 
 # Na ordem do enunciado. Cada tarefa acrescenta os seus passos.
@@ -142,10 +239,11 @@ PASSOS = {
     4: passo_4,
     5: passo_5,
     6: passo_6,
+    7: passo_7,
+    8: passo_8,
     9: passo_9,
+    10: passo_10,
 }
-# Passos que o script ainda não cobre por inteiro.
-PARCIAIS = {9}
 
 
 def main() -> int:
@@ -164,8 +262,7 @@ def main() -> int:
             except httpx.HTTPError as erro:
                 print(f"  FALHOU  erro na requisição: {type(erro).__name__} {erro}")
                 return 1
-    nomes = [f"{n} (parcial)" if n in PARCIAIS else str(n) for n in PASSOS]
-    print(f"Passos verificados: {', '.join(nomes)}")
+    print(f"Passos verificados: {', '.join(map(str, PASSOS))}")
     return 0
 
 

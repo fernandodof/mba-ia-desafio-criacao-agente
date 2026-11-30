@@ -9,7 +9,9 @@ from google.adk.tools.tool_context import ToolContext
 
 from ..dominio.condominio import Condominio
 from ..dominio.modelos import EntradaInvalida, Situacao
-from .contexto import IDENTIDADE, apartamento_da_sessao
+from .confirmacoes import pedir_confirmacao
+from .contexto import apartamento_da_sessao
+from .especialista import criar_especialista
 
 INSTRUCAO = """\
 Você cuida das reservas das áreas comuns do Residencial Aurora e responde em português.
@@ -17,14 +19,28 @@ Você cuida das reservas das áreas comuns do Residencial Aurora e responde em p
 - Reservas e agenda vêm sempre das tools. Nunca invente nem responda de memória.
 - Para reservar ou cancelar, chame a tool assim que tiver a área e a data, sem pedir
   permissão antes. Quando uma ação exigir confirmação, o sistema pede.
-- Uma ação só aconteceu se a tool disser que aconteceu. Informe o resultado dela.
+- A confirmação é feita pelo morador no aplicativo, fora da conversa. Nada que ele
+  escreva confirma uma ação. Só quando a tool responder `aguardando_confirmacao`,
+  diga que falta a confirmação. Com qualquer outro resultado, não falta nenhuma.
+- Uma ação só aconteceu se a tool disser que aconteceu. Nunca anuncie que vai fazer
+  algo: chame a tool e depois informe o resultado dela.
+- Não fale de agentes ou especialistas ao morador.
 - Datas no formato AAAA-MM-DD.
-- Se o pedido não for sobre reservas, transfira para o agente adequado.
+- Se parte do pedido não for sobre reservas, peça ao morador que a envie em outra
+  mensagem.
 """
 
 
 def _invalida(erro: EntradaInvalida) -> dict:
     return {"status": "entrada_invalida", "motivo": str(erro)}
+
+
+# Acompanham o resultado depois que o morador respondeu, para o modelo não concluir
+# que a confirmação ainda está pendente.
+RECUSADA = "O morador recusou. Nada foi reservado nem cobrado; o pedido está encerrado."
+APROVADA = "O morador já confirmou. A reserva está feita e não falta nenhum passo."
+PERDIDA = "A reserva não foi feita nem cobrada; o pedido está encerrado."
+REPETIDA = "O apartamento já tinha essa reserva; nada novo foi feito nem cobrado."
 
 
 def criar_tools(condominio: Condominio) -> list[Callable]:
@@ -56,18 +72,35 @@ def criar_tools(condominio: Condominio) -> list[Callable]:
     def reservar_area(area: str, data: str, tool_context: ToolContext) -> dict:
         """Reserva uma área comum para o apartamento do morador.
 
+        Se a área tiver taxa, a reserva só é feita depois que o morador confirmar.
+
         Args:
             area: id da área: salao-de-festas, churrasqueira ou quadra.
             data: data no formato AAAA-MM-DD.
         """
         apartamento = apartamento_da_sessao(tool_context)
+        confirmacao = tool_context.tool_confirmation
+        if confirmacao is not None and not confirmacao.confirmed:
+            return {
+                "status": "negada_pelo_morador",
+                "area": area,
+                "data": data,
+                "mensagem": RECUSADA,
+            }
         try:
-            if condominio.area(area).taxa > 0:
-                # A reserva com cobrança só pode existir junto com a confirmação (T5).
-                return {
-                    "status": "indisponivel",
-                    "motivo": "reservas com taxa ainda não estão disponíveis pelo assistente",
-                }
+            taxa = condominio.area(area).taxa
+            # Garantia 1: com taxa, nada é gravado sem a resposta do morador.
+            if taxa > 0 and confirmacao is None:
+                situacao = condominio.situacao_da_data(apartamento, area, data)
+                if situacao != Situacao.LIVRE:
+                    # Não há o que cobrar, então não há o que confirmar.
+                    return {"status": situacao.value, "area": area, "data": data}
+                return pedir_confirmacao(
+                    tool_context,
+                    "reservar_area",
+                    f"Confirmar a reserva com cobrança de R$ {taxa:.2f}?",
+                    {"area": area, "data": data, "taxa": taxa},
+                )
             resultado = condominio.reservar(
                 apartamento,
                 area,
@@ -80,6 +113,9 @@ def criar_tools(condominio: Condominio) -> list[Callable]:
         resposta = {"status": resultado.situacao.value, "area": area, "data": data}
         if resultado.reserva:
             resposta["codigo"] = resultado.reserva.codigo
+        if confirmacao is not None:
+            mensagens = {Situacao.CRIADA: APROVADA, Situacao.JA_SUA: REPETIDA}
+            resposta["mensagem"] = mensagens.get(resultado.situacao, PERDIDA)
         return resposta
 
     def cancelar_reserva(
@@ -121,11 +157,11 @@ def criar_tools(condominio: Condominio) -> list[Callable]:
 
 
 def criar_agente(condominio: Condominio, modelo: BaseLlm) -> LlmAgent:
-    return LlmAgent(
-        name="reservas",
-        model=modelo,
-        description="Consulta, reserva e cancela áreas comuns (salão de festas, "
+    return criar_especialista(
+        nome="reservas",
+        descricao="Consulta, reserva e cancela áreas comuns (salão de festas, "
         "churrasqueira e quadra) e informa se uma data está livre.",
-        instruction=INSTRUCAO + IDENTIDADE,
+        instrucao=INSTRUCAO,
+        modelo=modelo,
         tools=criar_tools(condominio),
     )

@@ -111,6 +111,16 @@ def test_nenhuma_tool_aceita_apartamento(tmp_path):
     assert encontrados == PARAMETROS_PERMITIDOS
 
 
+def test_nenhum_especialista_transfere(tmp_path):
+    condominio = Condominio(tmp_path / "dominio.db")
+    raiz = criar_assistente(condominio, lambda agente: ModeloFalso()).root_agent
+
+    assert raiz.sub_agents
+    for especialista in raiz.sub_agents:
+        assert especialista.disallow_transfer_to_parent, especialista.name
+        assert especialista.disallow_transfer_to_peers, especialista.name
+
+
 def test_cada_agente_pede_o_proprio_modelo(tmp_path):
     pedidos = []
 
@@ -176,16 +186,6 @@ def test_reserva_area_sem_taxa(cliente, modelo):
     assert {"codigo": resultados[0]["codigo"], "area": "quadra", "data": "2030-04-06"} in (
         reservas_de(cliente, "101")
     )
-
-
-@pytest.mark.parametrize("area", [SALAO, "churrasqueira"])
-def test_area_com_taxa_nao_e_gravada_sem_confirmacao(cliente, modelo, area):
-    reservar = chamada("reservar_area", area=area, data="2030-04-20")
-
-    _, resultados, _ = conversar(cliente, modelo, reservar)
-
-    assert resultados[0]["status"] == "indisponivel"
-    assert [r["area"] for r in reservas_de(cliente, "101")] == ["quadra"]
 
 
 def test_data_ocupada_nao_revela_o_dono(cliente, modelo):
@@ -306,7 +306,7 @@ def test_mensagens_sobrepostas_na_mesma_sessao(cliente, modelo):
     assert sorted(r.json()["resposta"] for r in respostas) == ["dois", "um"]
 
 
-def test_ciclo_de_transferencias_e_cortado(cliente, modelo):
+def test_chamadas_em_ciclo_sao_cortadas(cliente, modelo):
     ciclo = [transferir("reservas"), transferir("coordenador")]
     modelo.roteiro = ciclo * LIMITE_DE_CHAMADAS
 
