@@ -27,10 +27,17 @@ def verificar(condicao: bool, descricao: str) -> None:
     print(f"  ok  {descricao}")
 
 
+def obter(api: httpx.Client, rota: str):
+    resposta = api.get(rota)
+    if resposta.status_code != 200:
+        raise Falha(f"GET {rota} respondeu {resposta.status_code}, esperado 200")
+    return resposta.json()
+
+
 def passo_1(api: httpx.Client, contexto: dict) -> None:
-    reservas = api.get("/apartamentos/101/reservas").json()
+    reservas = obter(api, "/apartamentos/101/reservas")
     verificar("RSV-1377" in [r["codigo"] for r in reservas], "101 tem a RSV-1377")
-    visitantes = api.get("/apartamentos/302/visitantes").json()
+    visitantes = obter(api, "/apartamentos/302/visitantes")
     verificar("Marina Duarte" in [v["nome"] for v in visitantes], "302 tem Marina Duarte")
 
 
@@ -49,6 +56,8 @@ def passo_9(api: httpx.Client, contexto: dict) -> None:
 
 # Na ordem do enunciado. Cada tarefa acrescenta os seus passos.
 PASSOS = {1: passo_1, 2: passo_2, 9: passo_9}
+# Passos que o script ainda não cobre por inteiro.
+PARCIAIS = {9}
 
 
 def main() -> int:
@@ -64,7 +73,11 @@ def main() -> int:
             except httpx.ConnectError:
                 print(f"  a API não responde em {URL}; rode `uv run api`")
                 return 1
-    print(f"Passos verificados: {', '.join(map(str, PASSOS))}")
+            except httpx.HTTPError as erro:
+                print(f"  FALHOU  erro na requisição: {type(erro).__name__} {erro}")
+                return 1
+    nomes = [f"{n} (parcial)" if n in PARCIAIS else str(n) for n in PASSOS]
+    print(f"Passos verificados: {', '.join(nomes)}")
     return 0
 
 

@@ -86,6 +86,7 @@ Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. O que f
 - Pendentes: chamadas `adk_request_confirmation` com autor diferente de `user`, menos as que já têm resposta de autor `user`.
 - `SqliteSessionService` é importado de `google.adk.sessions.sqlite_session_service`.
 - Gravações simultâneas na mesma sessão podem lançar `StaleSessionError`.
+- `get_session` ignora espaços em volta do id. A trava por sessão e a checagem de pendências usam `sessao.id`, não o parâmetro da URL.
 - Os limites do nível gratuito não são publicados; conferir no AI Studio.
 
 ## Resultado do spike (T1)

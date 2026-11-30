@@ -10,9 +10,11 @@ def api() -> None:
     import uvicorn
     from dotenv import load_dotenv
 
+    # Antes de importar a aplicação, para que os módulos já vejam as variáveis.
+    load_dotenv(config.RAIZ / ".env")
+
     from .api.app import criar_app
 
-    load_dotenv(config.RAIZ / ".env")
     uvicorn.run(criar_app(), host=config.HOST, port=config.PORTA)
 
 

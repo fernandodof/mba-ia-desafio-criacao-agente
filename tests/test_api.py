@@ -3,6 +3,8 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 from google.adk.events.event import Event
+from google.adk.events.event_actions import EventActions
+from google.adk.tools.tool_confirmation import ToolConfirmation
 from google.genai import types
 
 from aurora import config
@@ -69,23 +71,42 @@ def test_eventos_vem_completos_e_sobrevivem_ao_reinicio(caminhos):
         function_call=types.FunctionCall(id="f1", name="listar", args={"area": "quadra"}),
         thought_signature=b"\xff\xfe\x00",
     )
+    resultado = types.FunctionResponse(id="f1", name="listar", response={"livre": True})
+    originais = [
+        Event(author="user", content=types.Content(role="user", parts=[types.Part(text="Oi")])),
+        Event(
+            author="reservas",
+            invocation_id="i1",
+            content=types.Content(role="model", parts=[parte]),
+            long_running_tool_ids={"f1"},
+        ),
+        Event(
+            author="reservas",
+            invocation_id="i1",
+            content=types.Content(role="user", parts=[types.Part(function_response=resultado)]),
+            actions=EventActions(
+                state_delta={"ultima_area": "quadra"},
+                requested_tool_confirmations={"f1": ToolConfirmation(hint="Confirmar?")},
+            ),
+        ),
+    ]
     with TestClient(criar_app(*caminhos)) as cliente:
         session_id = criar_sessao(cliente)
         sessao = buscar(cliente, session_id)
-        for evento in (
-            Event(author="user", content=types.Content(role="user", parts=[types.Part(text="Oi")])),
-            Event(author="reservas", content=types.Content(role="model", parts=[parte])),
-        ):
+        for evento in originais:
             cliente.portal.call(cliente.app.state.sessoes.append_event, sessao, evento)
 
     with TestClient(criar_app(*caminhos)) as reiniciado:
         eventos = reiniciado.get(f"/sessoes/{session_id}/eventos").json()
 
-    assert [e["author"] for e in eventos] == ["user", "reservas"]
-    assert eventos[0]["content"]["parts"][0]["text"] == "Oi"
-    chamada = eventos[1]["content"]["parts"][0]
-    assert chamada["function_call"] == {"id": "f1", "name": "listar", "args": {"area": "quadra"}}
-    assert chamada["thought_signature"]
+    # Compara o evento inteiro: a rota não pode omitir nenhum campo.
+    assert eventos == [e.model_dump(mode="json", exclude_none=True) for e in originais]
+    assert eventos[1]["content"]["parts"][0]["thought_signature"]
+
+
+@pytest.mark.parametrize("recurso", ["reservas", "visitantes"])
+def test_verificacao_de_apartamento_desconhecido_responde_404(cliente, recurso):
+    assert cliente.get(f"/apartamentos/999/{recurso}").status_code == 404
 
 
 @pytest.mark.parametrize(
