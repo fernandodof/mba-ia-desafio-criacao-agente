@@ -44,3 +44,18 @@ def test_mesma_chamada_grava_uma_vez(condominio):
 def test_recusa_entrada_invalida(condominio, nome, data):
     with pytest.raises(EntradaInvalida):
         autorizar(condominio, nome=nome, data=data)
+
+
+@pytest.mark.parametrize(("nome", "data"), [(123, "2030-04-21"), ("Joana", 20300421)])
+def test_recusa_tipos_errados(condominio, nome, data):
+    with pytest.raises(EntradaInvalida):
+        autorizar(condominio, nome=nome, data=data)
+
+
+def test_mesma_chamada_com_outro_visitante_e_recusada(condominio):
+    autorizar(condominio, chamada="c1")
+
+    with pytest.raises(EntradaInvalida):
+        autorizar(condominio, nome="Carlos Lima", chamada="c1")
+
+    assert len(condominio.listar_visitantes("101")) == 1

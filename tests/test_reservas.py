@@ -94,3 +94,34 @@ def test_recusa_entrada_invalida(condominio, area, data):
 def test_cancelar_sem_identificar_a_reserva_e_invalido(condominio):
     with pytest.raises(EntradaInvalida):
         condominio.cancelar_reserva("101", area_id=SALAO)
+
+
+def test_mesma_chamada_com_outros_dados_e_recusada(condominio):
+    primeira = reservar(condominio, "101", chamada="c1")
+
+    with pytest.raises(EntradaInvalida):
+        reservar(condominio, "101", data="2030-05-01", chamada="c1")
+
+    assert condominio.situacao_da_data("101", SALAO, "2030-05-01") == Situacao.LIVRE
+    assert primeira.reserva in condominio.listar_reservas("101")
+
+
+@pytest.mark.parametrize(
+    "conflito",
+    [{"area_id": SALAO}, {"data": "2030-04-06"}, {"area_id": "quadra", "data": "2030-04-06"}],
+)
+def test_cancelamento_exige_que_tudo_coincida(condominio, conflito):
+    resultado = condominio.cancelar_reserva("101", codigo="RSV-1377", **conflito)
+
+    assert resultado.situacao == Situacao.NAO_ENCONTRADA
+    assert [r.codigo for r in condominio.listar_reservas("101")] == ["RSV-1377"]
+
+
+@pytest.mark.parametrize(
+    "filtro",
+    [{"codigo": 1377}, {"area_id": ["quadra"], "data": "2030-03-09"},
+     {"area_id": "quadra", "data": 20300309}],
+)
+def test_cancelamento_recusa_tipos_errados(condominio, filtro):
+    with pytest.raises(EntradaInvalida):
+        condominio.cancelar_reserva("101", **filtro)

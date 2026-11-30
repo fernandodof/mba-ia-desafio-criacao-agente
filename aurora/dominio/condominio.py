@@ -22,10 +22,12 @@ from .modelos import (
 )
 
 _FORMATO_DATA = re.compile(r"\d{4}-\d{2}-\d{2}")
+_CHAMADA_REUTILIZADA = "esta chamada já gravou outro pedido; faça o pedido novamente"
 
 
+# Os valores chegam do modelo sem checagem de tipo.
 def _validar_data(data: str) -> str:
-    if _FORMATO_DATA.fullmatch(data):
+    if isinstance(data, str) and _FORMATO_DATA.fullmatch(data):
         try:
             date.fromisoformat(data)
             return data
@@ -35,7 +37,7 @@ def _validar_data(data: str) -> str:
 
 
 def _validar_nome(nome: str) -> str:
-    limpo = " ".join(nome.split())
+    limpo = " ".join(nome.split()) if isinstance(nome, str) else ""
     if not limpo:
         raise EntradaInvalida("o nome do visitante é obrigatório")
     return limpo
@@ -64,9 +66,11 @@ class Condominio:
         return [Area(**linha) for linha in linhas]
 
     def area(self, area_id: str) -> Area:
-        linhas = self._consultar(
-            "SELECT id, nome, taxa FROM areas WHERE id = ?", (area_id,)
-        )
+        linhas = []
+        if isinstance(area_id, str):
+            linhas = self._consultar(
+                "SELECT id, nome, taxa FROM areas WHERE id = ?", (area_id,)
+            )
         if not linhas:
             validas = ", ".join(a.id for a in self.listar_areas())
             raise EntradaInvalida(f"área desconhecida: {area_id!r}; use {validas}")
@@ -105,6 +109,8 @@ class Condominio:
                 (sessao_id, chamada_id, apartamento),
             ).fetchone()
             if repetida:
+                if (repetida["area"], repetida["data"]) != (area_id, data):
+                    raise EntradaInvalida(_CHAMADA_REUTILIZADA)
                 return ResultadoReserva(Situacao.CRIADA, Reserva(**repetida))
             while True:
                 reserva = Reserva(_novo_codigo(), area_id, data)
@@ -135,14 +141,25 @@ class Condominio:
         area_id: str | None = None,
         data: str | None = None,
     ) -> ResultadoReserva:
-        """Cancela por código ou por área e data, só dentro do próprio apartamento."""
-        if codigo:
-            filtro, valores = "codigo = ?", (codigo.strip().upper(),)
-        elif area_id and data:
-            self.area(area_id)
-            filtro, valores = "area = ? AND data = ?", (area_id, _validar_data(data))
-        else:
+        """Cancela por código ou por área e data, só dentro do próprio apartamento.
+
+        Tudo o que for informado precisa coincidir com a mesma reserva.
+        """
+        if codigo is not None and not isinstance(codigo, str):
+            raise EntradaInvalida("o código da reserva precisa ser um texto")
+        if not codigo and not (area_id and data):
             raise EntradaInvalida("informe o código da reserva ou a área e a data")
+        filtros, valores = [], []
+        if codigo:
+            filtros.append("codigo = ?")
+            valores.append(codigo.strip().upper())
+        if area_id:
+            filtros.append("area = ?")
+            valores.append(self.area(area_id).id)
+        if data:
+            filtros.append("data = ?")
+            valores.append(_validar_data(data))
+        filtro = " AND ".join(filtros)
         with banco.transacao(self._banco) as conexao:
             linha = conexao.execute(
                 "SELECT codigo, area, data FROM reservas "
@@ -183,11 +200,13 @@ class Condominio:
         _validar_data(data)
         with banco.transacao(self._banco) as conexao:
             repetida = conexao.execute(
-                "SELECT 1 FROM visitantes "
+                "SELECT nome_chave, data FROM visitantes "
                 "WHERE sessao_id = ? AND chamada_id = ? AND apartamento = ?",
                 (sessao_id, chamada_id, apartamento),
             ).fetchone()
             if repetida:
+                if (repetida["nome_chave"], repetida["data"]) != (chave, data):
+                    raise EntradaInvalida(_CHAMADA_REUTILIZADA)
                 return Situacao.AUTORIZADO
             try:
                 conexao.execute(
