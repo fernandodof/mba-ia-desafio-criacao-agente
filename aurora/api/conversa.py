@@ -14,7 +14,8 @@ from .. import config
 LIMITE_DE_CHAMADAS = 15
 
 RESPOSTA_DE_FALHA = (
-    "Não consegui concluir a resposta. Confira suas reservas antes de repetir o pedido."
+    "Não consegui concluir a resposta. Confira suas reservas e autorizações antes de "
+    "repetir o pedido."
 )
 
 log = logging.getLogger(__name__)

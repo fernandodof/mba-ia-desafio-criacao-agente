@@ -93,6 +93,7 @@ Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. O que f
 - Cada turno tem limite de 15 chamadas ao modelo; sem ele, agentes que se transferem em ciclo consumiriam a cota.
 - `get_session` ignora espaços em volta do id. A trava por sessão e a checagem de pendências usam `sessao.id`, não o parâmetro da URL.
 - Os limites do nível gratuito não são publicados; conferir no AI Studio.
+- Observado em 2026-11-30: 500 requisições por dia no `gemini-3.5-flash-lite`, no nível gratuito. Uma rodada do script usa algumas dezenas.
 - Observado em 2026-11-30: 15 requisições por minuto no `gemini-3.5-flash-lite`, no nível gratuito. As novas tentativas com espera foram antecipadas da T8 para a T4.
 
 ## Resultado do spike (T1)
