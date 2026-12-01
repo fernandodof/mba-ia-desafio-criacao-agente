@@ -11,7 +11,7 @@ from ..dominio.condominio import Condominio
 from ..dominio.modelos import EntradaInvalida, Situacao
 from .confirmacoes import pedir_confirmacao
 from .contexto import apartamento_da_sessao
-from .especialista import criar_especialista
+from .especialista import REGRAS_COMUNS, criar_especialista, entrada_invalida
 
 INSTRUCAO = """\
 Você cuida das reservas das áreas comuns do Residencial Aurora e responde em português.
@@ -19,20 +19,7 @@ Você cuida das reservas das áreas comuns do Residencial Aurora e responde em p
 - Reservas e agenda vêm sempre das tools. Nunca invente nem responda de memória.
 - Para reservar ou cancelar, chame a tool assim que tiver a área e a data, sem pedir
   permissão antes. Quando uma ação exigir confirmação, o sistema pede.
-- A confirmação é feita pelo morador no aplicativo, fora da conversa. Nada que ele
-  escreva confirma uma ação. Só quando a tool responder `aguardando_confirmacao`,
-  diga que falta a confirmação. Com qualquer outro resultado, não falta nenhuma.
-- Uma ação só aconteceu se a tool disser que aconteceu. Nunca anuncie que vai fazer
-  algo: chame a tool e depois informe o resultado dela.
-- Não fale de agentes ou especialistas ao morador.
-- Datas no formato AAAA-MM-DD.
-- Se parte do pedido não for sobre reservas, peça ao morador que a envie em outra
-  mensagem.
 """
-
-
-def _invalida(erro: EntradaInvalida) -> dict:
-    return {"status": "entrada_invalida", "motivo": str(erro)}
 
 
 # Acompanham o resultado depois que o morador respondeu, para o modelo não concluir
@@ -65,7 +52,7 @@ def criar_tools(condominio: Condominio) -> list[Callable]:
         try:
             situacao = condominio.situacao_da_data(apartamento, area, data)
         except EntradaInvalida as erro:
-            return _invalida(erro)
+            return entrada_invalida(erro)
         # Só livre ou ocupada: nunca de quem é a reserva.
         return {"area": area, "data": data, "disponivel": situacao == Situacao.LIVRE}
 
@@ -109,7 +96,7 @@ def criar_tools(condominio: Condominio) -> list[Callable]:
                 chamada_id=tool_context.function_call_id,
             )
         except EntradaInvalida as erro:
-            return _invalida(erro)
+            return entrada_invalida(erro)
         resposta = {"status": resultado.situacao.value, "area": area, "data": data}
         if resultado.reserva:
             resposta["codigo"] = resultado.reserva.codigo
@@ -139,7 +126,7 @@ def criar_tools(condominio: Condominio) -> list[Callable]:
                 apartamento, codigo=codigo, area_id=area, data=data
             )
         except EntradaInvalida as erro:
-            return _invalida(erro)
+            return entrada_invalida(erro)
         if resultado.reserva is None:
             return {
                 "status": resultado.situacao.value,
@@ -161,7 +148,7 @@ def criar_agente(condominio: Condominio, modelo: BaseLlm) -> LlmAgent:
         nome="reservas",
         descricao="Consulta, reserva e cancela áreas comuns (salão de festas, "
         "churrasqueira e quadra) e informa se uma data está livre.",
-        instrucao=INSTRUCAO,
+        instrucao=INSTRUCAO + REGRAS_COMUNS,
         modelo=modelo,
         tools=criar_tools(condominio),
     )

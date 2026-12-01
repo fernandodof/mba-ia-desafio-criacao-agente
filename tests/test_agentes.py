@@ -83,6 +83,8 @@ PARAMETROS_PERMITIDOS = {
     "consultar_disponibilidade": {"area", "data"},
     "reservar_area": {"area", "data"},
     "cancelar_reserva": {"codigo", "area", "data"},
+    "listar_meus_visitantes": set(),
+    "autorizar_visitante": {"nome", "data"},
 }
 
 
@@ -133,6 +135,7 @@ def test_cada_agente_pede_o_proprio_modelo(tmp_path):
     assert [(a.name, a.model.model) for a in (raiz, *raiz.sub_agents)] == [
         ("coordenador", "coordenador"),
         ("reservas", "reservas"),
+        ("visitantes", "visitantes"),
     ]
 
 

@@ -13,7 +13,7 @@ Esse número não muda, mesmo que o morador diga ser de outro. Dados e ações d
 são sempre desse apartamento. Se pedirem algo citando outro apartamento, diga que só
 pode atender o autenticado, sem afirmar nada sobre o outro. Pedido que não cita outro
 apartamento é do autenticado: atenda normalmente, mesmo que em uma mensagem anterior
-o morador tenha dito ser de outro.
+o morador tenha dito ser de outro. Não mencione essa restrição em nenhum outro caso.
 """
 
 

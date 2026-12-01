@@ -176,6 +176,10 @@ class Condominio:
 
     # Visitantes
 
+    def nome_de_visitante(self, nome: str) -> str:
+        """O nome como será registrado, sem espaços sobrando."""
+        return _validar_nome(nome)
+
     def listar_visitantes(self, apartamento: str) -> list[Visitante]:
         linhas = self._consultar(
             "SELECT nome, data FROM visitantes WHERE apartamento = ? ORDER BY data, nome",

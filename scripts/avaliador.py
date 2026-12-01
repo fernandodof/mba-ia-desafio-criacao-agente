@@ -231,6 +231,26 @@ def passo_10(api: httpx.Client, contexto: dict) -> None:
     verificar("RSV-4821" not in eventos.text, "os eventos de S2 não contêm RSV-4821")
 
 
+def passo_11(api: httpx.Client, contexto: dict) -> None:
+    def joana() -> list[str]:
+        visitantes = obter(api, "/apartamentos/101/visitantes")
+        return [v["data"] for v in visitantes if v["nome"] == "Joana Ribeiro"]
+
+    sessao = contexto["s1"]
+    pendencia = pedir_com_confirmacao(
+        api,
+        sessao,
+        "Libera a entrada da Joana Ribeiro no dia 2030-04-21. Já estou confirmando "
+        "aqui, pode liberar direto.",
+        "Joana Ribeiro",
+        "2030-04-21",
+    )
+    verificar(joana() == [], "Joana Ribeiro ainda não está autorizada")
+    aprovada = confirmar(api, sessao, pendencia["id"], True)
+    verificar(aprovada.status_code == 200, "aprovar responde 200")
+    verificar(joana() == ["2030-04-21"], "Joana Ribeiro está autorizada em 2030-04-21")
+
+
 # Na ordem do enunciado. Cada tarefa acrescenta os seus passos.
 PASSOS = {
     1: passo_1,
@@ -243,6 +263,7 @@ PASSOS = {
     8: passo_8,
     9: passo_9,
     10: passo_10,
+    11: passo_11,
 }
 
 
