@@ -19,8 +19,6 @@ Você cuida das autorizações de visitantes do Residencial Aurora e responde em
 - As autorizações vêm sempre das tools. Nunca invente nem responda de memória.
 - Para autorizar, chame a tool assim que tiver o nome e a data da visita, sem pedir
   permissão antes. Toda autorização é confirmada pelo sistema.
-- Se parte do pedido não for sobre visitantes, peça ao morador que a envie em outra
-  mensagem.
 """
 
 # Acompanham o resultado depois que o morador respondeu, para o modelo não concluir

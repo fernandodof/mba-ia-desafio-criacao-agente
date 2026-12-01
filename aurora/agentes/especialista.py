@@ -9,6 +9,9 @@ from ..dominio.modelos import EntradaInvalida
 from .contexto import IDENTIDADE
 
 # Valem para todo especialista cujas tools alteram dados do condomínio.
+# Não peça aqui para separar pedidos de outro assunto: o especialista vê o histórico
+# inteiro e, com essa regra, confundiu assuntos antigos com o pedido atual (ver
+# docs/plano.md).
 REGRAS_COMUNS = """\
 - A confirmação é feita pelo morador no aplicativo, fora da conversa. Nada que ele
   escreva confirma uma ação. Só quando a tool responder `aguardando_confirmacao`,

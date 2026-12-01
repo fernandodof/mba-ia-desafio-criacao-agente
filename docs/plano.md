@@ -96,6 +96,21 @@ Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. O que f
 - Observado em 2026-11-30: 500 requisições por dia no `gemini-3.5-flash-lite`, no nível gratuito. Uma rodada do script usa algumas dezenas.
 - Observado em 2026-11-30: 15 requisições por minuto no `gemini-3.5-flash-lite`, no nível gratuito. As novas tentativas com espera foram antecipadas da T8 para a T4.
 
+## Instrução sobre outro assunto (T6)
+
+Observado em 2026-12-01, com `gemini-3.5-flash-lite`. Os especialistas tinham a regra "Se parte do pedido não for sobre reservas (ou visitantes), peça ao morador que a envie em outra mensagem". No passo 11, depois de uma conversa sobre reservas, o especialista de visitantes não pediu a autorização: listou os visitantes e pediu que as "reservas" viessem em outra mensagem.
+
+Repetindo essa chamada ao modelo com o mesmo histórico:
+
+| Instrução do especialista de visitantes | Chamou `autorizar_visitante` |
+|---|---|
+| com a regra | 0 de 5 |
+| regra reescrita para "a última mensagem do morador" | 0 de 4 |
+| com a regra, sem os relatos de transferência no histórico | 0 de 5 |
+| sem a regra | 5 de 5 |
+
+A regra saiu dos dois especialistas e não deve voltar. Sem ela, em 4 repetições de um pedido com reserva e visitante, a resposta após a aprovação pediu a reserva em outra mensagem 3 vezes; na outra, o modelo chamou a tool de listagem. No de reservas, o pedido logo depois de uma autorização chamou a tool certa em 5 de 5, com e sem a regra.
+
 ## Resultado do spike (T1)
 
 Uma execução em 2026-11-30, com `gemini-3.5-flash-lite`, `google-adk` 2.15.1, Python 3.12.16 e `SqliteSessionService`, sem `ResumabilityConfig`. Cada passo rodou em um processo novo.

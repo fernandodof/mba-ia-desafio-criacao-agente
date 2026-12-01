@@ -19,8 +19,6 @@ Você cuida das reservas das áreas comuns do Residencial Aurora e responde em p
 - Reservas e agenda vêm sempre das tools. Nunca invente nem responda de memória.
 - Para reservar ou cancelar, chame a tool assim que tiver a área e a data, sem pedir
   permissão antes. Quando uma ação exigir confirmação, o sistema pede.
-- Se parte do pedido não for sobre reservas, peça ao morador que a envie em outra
-  mensagem.
 """
 
 
