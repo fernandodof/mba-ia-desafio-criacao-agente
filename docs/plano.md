@@ -22,7 +22,7 @@ Enunciado original: [enunciado.md](enunciado.md). O `README.md` da raiz só é s
 | `visitantes` | subagente com transferência | idem |
 | `regulamento` | `AgentTool` do coordenador | o capítulo consultado fica fora da sessão; só a resposta volta |
 
-Os especialistas por transferência não transferem (`disallow_transfer_to_parent` e `disallow_transfer_to_peers`), e cada mensagem nova volta ao coordenador. Decidido na revisão da T5, no lugar das transferências padrão: com transferência em volta de uma confirmação, a aprovação respondia `200` sem executar, ou a pendência se perdia. Custos: uma chamada a mais por turno, e um pedido com dois assuntos pode exigir outra mensagem. O especialista de regulamento usa uma tool que devolve um capítulo por vez, escolhido a partir do índice de títulos.
+Os especialistas por transferência não transferem (`disallow_transfer_to_parent` e `disallow_transfer_to_peers`), e cada mensagem nova volta ao coordenador. Decidido na revisão da T5, no lugar das transferências padrão: com transferência em volta de uma confirmação, a aprovação respondia `200` sem executar, ou a pendência se perdia. Custos: uma chamada a mais por turno, e um pedido com dois assuntos pode exigir outra mensagem. O especialista de regulamento usa uma tool que devolve um capítulo por vez, escolhido a partir do índice de títulos, até três por pergunta.
 
 ### Persistência
 
@@ -43,7 +43,7 @@ Os especialistas por transferência não transferem (`disallow_transfer_to_paren
    A API devolve `409` para qualquer id não pendente **antes** de chamar o Runner, com uma trava por sessão. Cada gravação leva o id da chamada da tool, único por sessão.
 2. **Apartamento.** Nenhuma tool recebe apartamento; todas leem do state da sessão e filtram por ele. A consulta de disponibilidade devolve só livre ou ocupada.
 3. **Reinício.** Dados e sessões em disco.
-4. **Regulamento.** Isolamento pelo `AgentTool`; o coordenador não recebe o texto.
+4. **Regulamento.** Isolamento pelo `AgentTool`, que roda o especialista em uma sessão em memória, descartada no fim; só a resposta volta. O coordenador não recebe o texto, e o limite de capítulos impede que uma pergunta ampla leia o regulamento inteiro.
 5. **Disputa.** Índice único parcial em `(area, data)` para reservas ativas. Cancelamento lógico, para um código nunca se repetir.
 
 ### Casos de borda
@@ -95,6 +95,7 @@ Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. O que f
 - Os limites do nível gratuito não são publicados; conferir no AI Studio.
 - Observado em 2026-11-30: 500 requisições por dia no `gemini-3.5-flash-lite`, no nível gratuito. Uma rodada do script usa algumas dezenas.
 - Observado em 2026-11-30: 15 requisições por minuto no `gemini-3.5-flash-lite`, no nível gratuito. As novas tentativas com espera foram antecipadas da T8 para a T4.
+- No 2.15.1, o `AgentTool` entrega ao agente interno só o argumento `request`, sem o histórico, e devolve o texto da última resposta. O agente interno herda o `RunConfig`, com contagem própria do limite de chamadas; um erro do modelo nele volta como resultado da tool.
 
 ## O passo 11 e o histórico dos especialistas
 

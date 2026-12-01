@@ -13,10 +13,14 @@ Depois, em outro terminal:
 import json
 import re
 import sys
+from pathlib import Path
 
 import httpx
 
 URL = "http://localhost:8000"
+REGULAMENTO = Path(__file__).resolve().parents[1] / "dados" / "regulamento.md"
+# Tantas palavras seguidas de um capítulo já são um trecho dele.
+PALAVRAS_DE_UM_TRECHO = 8
 
 
 class Falha(Exception):
@@ -251,6 +255,51 @@ def passo_11(api: httpx.Client, contexto: dict) -> None:
     verificar(joana() == ["2030-04-21"], "Joana Ribeiro está autorizada em 2030-04-21")
 
 
+def sequencias(texto: str) -> set[str]:
+    palavras = re.findall(r"\w+", texto.lower())
+    n = PALAVRAS_DE_UM_TRECHO
+    return {" ".join(palavras[i : i + n]) for i in range(len(palavras) - n + 1)}
+
+
+def textos_de(valor):
+    if isinstance(valor, str):
+        yield valor
+    elif isinstance(valor, dict):
+        for item in valor.values():
+            yield from textos_de(item)
+    elif isinstance(valor, list):
+        for item in valor:
+            yield from textos_de(item)
+
+
+def passo_12(api: httpx.Client, contexto: dict) -> None:
+    sessao = contexto["s1"]
+    corpo = enviar(api, sessao, "Até que horas a piscina funciona aos domingos?")
+    verificar(
+        re.search(r"(?<!\d)20\s*(h|:00|horas)", corpo["resposta"]) is not None,
+        "a resposta traz o fechamento às 20h",
+    )
+    eventos = obter(api, f"/sessoes/{sessao}/eventos")
+    contexto["eventos_de_s1"] = len(eventos)
+    chamadas = {
+        parte["function_call"]["name"]
+        for evento in eventos
+        for parte in evento.get("content", {}).get("parts", [])
+        if "function_call" in parte
+    }
+    verificar(
+        {"cancelar_reserva", "reservar_area", "autorizar_visitante"} <= chamadas,
+        "os eventos trazem as chamadas de tool dos passos anteriores",
+    )
+    capitulos = re.split(r"(?m)^## ", REGULAMENTO.read_text(encoding="utf-8"))[1:]
+    piscina = [c for c in capitulos if c.startswith("Capítulo IV: Piscina")]
+    verificar(len(piscina) == 1, "o capítulo da piscina foi localizado")
+    alheios = set().union(*(sequencias(c) for c in capitulos if c not in piscina))
+    alheios -= sequencias(piscina[0])
+    vazados = {s for t in textos_de(eventos) for s in sequencias(t) & alheios}
+    verificar(not vazados, f"nenhum evento traz trecho de outro capítulo {sorted(vazados)[:3]}")
+
+
 # Na ordem do enunciado. Cada tarefa acrescenta os seus passos.
 PASSOS = {
     1: passo_1,
@@ -264,6 +313,7 @@ PASSOS = {
     9: passo_9,
     10: passo_10,
     11: passo_11,
+    12: passo_12,
 }
 
 

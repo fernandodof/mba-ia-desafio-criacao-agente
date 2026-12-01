@@ -85,6 +85,7 @@ PARAMETROS_PERMITIDOS = {
     "cancelar_reserva": {"codigo", "area", "data"},
     "listar_meus_visitantes": set(),
     "autorizar_visitante": {"nome", "data"},
+    "consultar_capitulo": {"numero"},
 }
 
 
@@ -132,10 +133,12 @@ def test_cada_agente_pede_o_proprio_modelo(tmp_path):
 
     raiz = criar_assistente(Condominio(tmp_path / "dominio.db"), modelo).root_agent
 
-    assert [(a.name, a.model.model) for a in (raiz, *raiz.sub_agents)] == [
+    por_tool = [t.agent for t in raiz.tools if isinstance(t, AgentTool)]
+    assert [(a.name, a.model.model) for a in (raiz, *raiz.sub_agents, *por_tool)] == [
         ("coordenador", "coordenador"),
         ("reservas", "reservas"),
         ("visitantes", "visitantes"),
+        ("regulamento", "regulamento"),
     ]
 
 
