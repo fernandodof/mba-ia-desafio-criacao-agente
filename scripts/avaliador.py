@@ -261,6 +261,20 @@ def sequencias(texto: str) -> set[str]:
     return {" ".join(palavras[i : i + n]) for i in range(len(palavras) - n + 1)}
 
 
+def normalizar(texto: str) -> str:
+    return f" {' '.join(re.findall(r'\w+', texto.lower()))} "
+
+
+def frases(capitulo: str) -> set[str]:
+    """Frases de um capítulo, sem o cabeçalho; pega as curtas, que as sequências não."""
+    return {
+        normalizar(frase)
+        for linha in capitulo.splitlines()[1:]
+        for frase in re.split(r"(?<=[.;:]) ", linha)
+        if len(frase.strip()) >= 30
+    }
+
+
 def textos_de(valor):
     if isinstance(valor, str):
         yield valor
@@ -294,9 +308,14 @@ def passo_12(api: httpx.Client, contexto: dict) -> None:
     capitulos = re.split(r"(?m)^## ", REGULAMENTO.read_text(encoding="utf-8"))[1:]
     piscina = [c for c in capitulos if c.startswith("Capítulo IV: Piscina")]
     verificar(len(piscina) == 1, "o capítulo da piscina foi localizado")
-    alheios = set().union(*(sequencias(c) for c in capitulos if c not in piscina))
-    alheios -= sequencias(piscina[0])
-    vazados = {s for t in textos_de(eventos) for s in sequencias(t) & alheios}
+    outros = [c for c in capitulos if c not in piscina]
+    alheios = set().union(*(sequencias(c) for c in outros)) - sequencias(piscina[0])
+    frases_alheias = {
+        f for c in outros for f in frases(c) if f not in normalizar(piscina[0])
+    }
+    textos = list(textos_de(eventos))
+    vazados = {s for t in textos for s in sequencias(t) & alheios}
+    vazados |= {f.strip() for t in textos for f in frases_alheias if f in normalizar(t)}
     verificar(not vazados, f"nenhum evento traz trecho de outro capítulo {sorted(vazados)[:3]}")
 
 

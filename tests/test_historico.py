@@ -74,6 +74,7 @@ def test_o_resto_do_historico_continua(cliente, modelos):
     recebido = "\n".join(textos(modelos["visitantes"].pedidos[0]))
     assert "Minhas reservas?" in recebido
     assert "called tool `listar_minhas_reservas`" in recebido
+    assert "`listar_minhas_reservas` tool returned result" in recebido
     assert "[reservas] said:" in recebido
     assert "RSV-1377" in recebido
     # Nenhum aviso fica sem o relato que ele anuncia.
@@ -82,15 +83,38 @@ def test_o_resto_do_historico_continua(cliente, modelos):
             assert len(conteudo.parts) > 1
 
 
-def test_fala_do_coordenador_junto_da_transferencia_continua(cliente, modelos):
+def test_fala_do_coordenador_no_turno_atual_nao_fica_depois_do_morador(cliente, modelos):
     _, _, enviar = conversa_com_dois_assuntos(cliente, modelos, texto("ok"))
     modelos["visitantes"].pedidos.clear()
 
     enviar("E a Maria?", "visitantes", texto("ok"), fala="Um momento.")
 
     recebido = textos(modelos["visitantes"].pedidos[0])
+    assert recebido[-1] == "E a Maria?"
+    assert not [t for t in recebido if "Um momento." in t]
+
+
+def test_fala_do_coordenador_de_turnos_anteriores_continua(cliente, modelos):
+    _, _, enviar = conversa_com_dois_assuntos(cliente, modelos, texto("ok"))
+    enviar("E a Maria?", "visitantes", texto("ok"), fala="Um momento.")
+    modelos["visitantes"].pedidos.clear()
+
+    enviar("E o João?", "visitantes", texto("ok"))
+
+    recebido = textos(modelos["visitantes"].pedidos[0])
     assert any("Um momento." in t for t in recebido)
-    assert not [t for t in recebido if "`transfer_to_agent`" in t]
+    assert recebido[-1] == "E o João?"
+
+
+def test_relato_que_so_cita_a_transferencia_continua(cliente, modelos):
+    _, _, enviar = conversa_com_dois_assuntos(cliente, modelos, texto("ok"))
+    citacao = "Isso não depende de `transfer_to_agent` tool returned nada."
+    enviar("Reservas?", "reservas", texto(citacao))
+    modelos["visitantes"].pedidos.clear()
+
+    enviar("E a Maria?", "visitantes", texto("ok"))
+
+    assert any(citacao in t for t in textos(modelos["visitantes"].pedidos[0]))
 
 
 def test_tambem_vale_depois_da_confirmacao(cliente, modelos):

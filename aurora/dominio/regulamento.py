@@ -8,6 +8,19 @@ from .modelos import EntradaInvalida
 
 _CABECALHO = re.compile(r"^## Capítulo [IVXLC]+: (.+)$", re.MULTILINE)
 
+# Tantas palavras seguidas iguais às do regulamento contam como cópia.
+PALAVRAS_POR_TRECHO = 6
+
+
+def _palavras(texto: str) -> list[str]:
+    return re.findall(r"\w+", texto.lower())
+
+
+def _trechos(palavras: list[str]) -> list[tuple[str, ...]]:
+    """Todas as sequências de palavras seguidas, na ordem em que aparecem."""
+    n = PALAVRAS_POR_TRECHO
+    return [tuple(palavras[i : i + n]) for i in range(len(palavras) - n + 1)]
+
 
 @dataclass(frozen=True)
 class Capitulo:
@@ -27,10 +40,24 @@ class Regulamento:
             Capitulo(numero, c.group(1).strip(), conteudo[c.start() : fim].strip())
             for numero, (c, fim) in enumerate(zip(cabecalhos, fins), start=1)
         )
+        self._trechos = {
+            trecho for c in self.capitulos for trecho in _trechos(_palavras(c.texto))
+        }
 
     def indice(self) -> str:
         """Só os títulos, um por linha."""
         return "\n".join(f"{c.numero}. {c.titulo}" for c in self.capitulos)
+
+    def palavras_copiadas(self, texto: str) -> int:
+        """Quantas palavras do texto estão em trechos literais do regulamento.
+
+        Pontuação, maiúsculas e formatação não contam.
+        """
+        copiadas: set[int] = set()
+        for inicio, trecho in enumerate(_trechos(_palavras(texto))):
+            if trecho in self._trechos:
+                copiadas.update(range(inicio, inicio + PALAVRAS_POR_TRECHO))
+        return len(copiadas)
 
     def capitulo(self, numero: int) -> Capitulo:
         # O argumento vem do modelo: confere o tipo antes de usar como posição.

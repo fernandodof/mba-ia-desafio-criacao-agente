@@ -7,7 +7,7 @@ from google.adk.models.base_llm import BaseLlm
 
 from ..dominio.modelos import EntradaInvalida
 from .contexto import IDENTIDADE
-from .historico import omitir_transferencias
+from .historico import preparar_historico
 
 # Valem para todo especialista cujas tools alteram dados do condomínio.
 # Não peça aqui para separar pedidos de outro assunto: o especialista vê o histórico
@@ -48,5 +48,5 @@ def criar_especialista(
         tools=tools,
         disallow_transfer_to_parent=True,
         disallow_transfer_to_peers=True,
-        before_model_callback=omitir_transferencias,
+        before_model_callback=preparar_historico,
     )
