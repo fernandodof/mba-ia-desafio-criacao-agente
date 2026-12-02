@@ -1,6 +1,7 @@
 """Execução de um turno da conversa pelo Runner."""
 
 import logging
+from dataclasses import dataclass
 
 from google.adk.agents.invocation_context import LlmCallsLimitExceededError
 from google.adk.agents.run_config import RunConfig
@@ -21,10 +22,20 @@ RESPOSTA_DE_FALHA = (
 log = logging.getLogger(__name__)
 
 
-async def executar_turno(runner: Runner, session_id: str, conteudo: types.Content) -> str:
+@dataclass
+class Turno:
+    texto: str
+    # O modelo falhou no meio do turno: com erro na resposta ou com exceção, como um
+    # 429 que esgotou as novas tentativas.
+    falhou: bool = False
+    excecao: bool = False
+
+
+async def executar_turno(runner: Runner, session_id: str, conteudo: types.Content) -> Turno:
     """Entrega a mensagem ao assistente e devolve o texto das respostas do turno."""
     textos = []
     falhou = False
+    excecao = False
     try:
         async for evento in runner.run_async(
             user_id=config.USUARIO,
@@ -54,6 +65,7 @@ async def executar_turno(runner: Runner, session_id: str, conteudo: types.Conten
     except LlmCallsLimitExceededError:
         log.warning("limite de chamadas ao modelo atingido na sessão %s", session_id)
         falhou = True
-    if falhou:
-        textos.append(RESPOSTA_DE_FALHA)
-    return "\n\n".join(textos)
+    except Exception:
+        log.exception("o modelo falhou no turno da sessão %s", session_id)
+        falhou = excecao = True
+    return Turno("\n\n".join(textos), falhou, excecao)

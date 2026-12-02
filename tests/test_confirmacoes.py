@@ -10,6 +10,7 @@ from modelo_falso import ModeloFalso, chamada, texto, transferir
 from aurora.agentes.reservas import APROVADA, PERDIDA, RECUSADA, REPETIDA
 from aurora.api import app as modulo_app
 from aurora.api.app import criar_app
+from aurora.api.conversa import Turno
 
 SALAO = "salao-de-festas"
 DATA = "2030-04-20"
@@ -405,7 +406,7 @@ def test_resposta_que_nao_retoma_a_tool_nao_devolve_200(cliente, modelo, monkeyp
     pendente = resposta["confirmacoes_pendentes"][0]["id"]
 
     async def ignorar(*argumentos):
-        return "tudo certo"
+        return Turno("tudo certo")
 
     monkeypatch.setattr(modulo_app, "executar_turno", ignorar)
     ignorada = TestClient(cliente.app, raise_server_exceptions=False)
