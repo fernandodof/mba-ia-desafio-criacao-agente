@@ -22,7 +22,7 @@ from ..agentes.confirmacoes import foi_retomada, pendencias, resposta_do_morador
 from ..agentes.modelos import criar_modelo
 from ..dominio.condominio import Condominio
 from .conversa import RESPOSTA_DE_FALHA, executar_turno
-from .falhas import SEM_RESPOSTA_DO_MODELO, texto_das_acoes
+from .falhas import CONFIRMACAO_PERDIDA, SEM_RESPOSTA_DO_MODELO, texto_das_acoes
 
 
 log = logging.getLogger(__name__)
@@ -146,9 +146,22 @@ def criar_app(
             )
             if pendencia is None:
                 raise HTTPException(409, "não há confirmação pendente com esse id")
-            resposta = await conversar(
-                sessao.id, resposta_do_morador(pedido.id, pedido.confirmado)
-            )
+            try:
+                resposta = await conversar(
+                    sessao.id, resposta_do_morador(pedido.id, pedido.confirmado)
+                )
+            except HTTPException as erro:
+                if erro.status_code != 503:
+                    raise
+                # A resposta do morador já foi gravada: se a tool não chegou a rodar,
+                # repetir esta confirmação dá 409. O morador precisa pedir de novo.
+                depois = await buscar_sessao(sessao.id)
+                if foi_retomada(depois.events, pendencia):
+                    raise
+                log.error(
+                    "a tool da confirmação %s da sessão %s falhou", pedido.id, sessao.id
+                )
+                raise HTTPException(500, CONFIRMACAO_PERDIDA) from erro
             # Rede de segurança: nunca responder 200 se a resposta foi ignorada.
             depois = await buscar_sessao(sessao.id)
             if not foi_retomada(depois.events, pendencia):

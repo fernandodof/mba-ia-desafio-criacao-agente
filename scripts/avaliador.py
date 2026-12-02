@@ -10,7 +10,8 @@ Depois, em outro terminal:
     uv run python scripts/avaliador.py
 
 No passo 13 o script para a API (como o Ctrl+C) e sobe outra, com `uv run api`, sem
-restaurar. Essa nova API continua rodando quando o script termina.
+restaurar. Essa nova API continua rodando quando o script termina. O passo 14 reserva
+o salão em 2030-05-11: para repetir o script, rode `uv run restaurar` antes.
 """
 
 import json
@@ -329,9 +330,12 @@ def passo_12(api: httpx.Client, contexto: dict) -> None:
 
 
 def processos_da_api() -> list[int]:
-    saida = subprocess.run(
-        ["lsof", "-nP", "-t", "-iTCP:8000", "-sTCP:LISTEN"], capture_output=True, text=True
-    ).stdout
+    try:
+        saida = subprocess.run(
+            ["lsof", "-nP", "-t", "-iTCP:8000", "-sTCP:LISTEN"], capture_output=True, text=True
+        ).stdout
+    except FileNotFoundError:
+        raise Falha("o passo 13 precisa do `lsof` para achar a API; pare e suba a API à mão")
     return [int(pid) for pid in saida.split()]
 
 
@@ -365,6 +369,8 @@ def reiniciar_api() -> None:
 
 
 def passo_13(api: httpx.Client, contexto: dict) -> None:
+    if "eventos_de_s1" not in contexto:
+        raise Falha("o passo 13 depende da quantidade de eventos anotada no passo 12")
     sessao = contexto["s1"]
     reiniciar_api()
     eventos = obter(api, f"/sessoes/{sessao}/eventos")

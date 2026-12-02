@@ -4,6 +4,10 @@ from collections.abc import Iterable
 
 from google.adk.events.event import Event
 
+CONFIRMACAO_PERDIDA = (
+    "Não consegui executar a ação que você confirmou, e a confirmação não vale mais. "
+    "Confira suas reservas e autorizações e envie o pedido de novo."
+)
 SEM_RESPOSTA_DO_MODELO = (
     "O assistente está indisponível agora e nada foi feito. Tente novamente em instantes."
 )
@@ -37,6 +41,10 @@ def _texto(r: dict) -> str | None:
         return f"A entrada de {r['nome']} em {r['data']} foi autorizada."
     if status == "ja_autorizado":
         return f"A entrada de {r['nome']} em {r['data']} já estava autorizada."
+    if status == "ocupada":
+        return f"A data {r['data']} já estava ocupada; a reserva não foi feita."
+    if status == "nao_encontrada":
+        return "O apartamento não tem essa reserva; nada foi cancelado."
     if status == "negada_pelo_morador":
         return "Você recusou o pedido. Nada foi feito nem cobrado."
     return None

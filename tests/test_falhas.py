@@ -7,7 +7,7 @@ from modelo_falso import ModeloFalso, chamada, texto, transferir
 
 from aurora.api.app import criar_app
 from aurora.api.conversa import RESPOSTA_DE_FALHA
-from aurora.api.falhas import SEM_RESPOSTA_DO_MODELO
+from aurora.api.falhas import CONFIRMACAO_PERDIDA, SEM_RESPOSTA_DO_MODELO
 
 SALAO = "salao-de-festas"
 DATA = "2030-04-20"
@@ -180,3 +180,93 @@ def test_a_sessao_continua_usavel_depois_da_falha(cliente, modelo):
     resposta = cliente.post(f"/sessoes/{sessao}/mensagens", json={"texto": "b"})
 
     assert (resposta.status_code, resposta.json()["resposta"]) == (200, "olá")
+
+
+def mensagem(cliente, sessao, texto_do_morador="pedido"):
+    return cliente.post(f"/sessoes/{sessao}/mensagens", json={"texto": texto_do_morador})
+
+
+def test_reserva_que_o_apartamento_ja_tinha_responde_200(cliente, modelo):
+    sessao = sessao_nova(cliente)
+    modelo.roteiro = [
+        transferir("reservas"),
+        chamada("reservar_area", area="quadra", data="2030-03-09"),
+        falha_429(),
+    ]
+
+    resposta = mensagem(cliente, sessao)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["resposta"] == (
+        "O apartamento já tinha a reserva de quadra para 2030-03-09."
+    )
+
+
+def test_data_ocupada_por_outro_apartamento_responde_200_sem_dizer_de_quem(cliente, modelo):
+    sessao = sessao_nova(cliente)
+    modelo.roteiro = [
+        transferir("reservas"),
+        chamada("reservar_area", area=SALAO, data="2030-03-16"),
+        falha_429(),
+    ]
+
+    resposta = mensagem(cliente, sessao)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["resposta"] == (
+        "A data 2030-03-16 já estava ocupada; a reserva não foi feita."
+    )
+    assert "302" not in resposta.text and "RSV-4821" not in resposta.text
+
+
+def test_cancelamento_de_reserva_de_outro_apartamento_responde_200(cliente, modelo):
+    sessao = sessao_nova(cliente)
+    modelo.roteiro = [
+        transferir("reservas"),
+        chamada("cancelar_reserva", codigo="RSV-4821"),
+        falha_429(),
+    ]
+
+    resposta = mensagem(cliente, sessao)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["resposta"] == "O apartamento não tem essa reserva; nada foi cancelado."
+    assert "RSV-4821" in [r["codigo"] for r in cliente.get("/apartamentos/302/reservas").json()]
+
+
+def test_visitante_que_ja_estava_autorizado_responde_200(cliente, modelo):
+    sessao = sessao_nova(cliente)
+    autorizar = chamada("autorizar_visitante", nome="Joana Ribeiro", data=DATA)
+    modelo.roteiro = [transferir("visitantes"), autorizar]
+    pendente = mensagem(cliente, sessao).json()["confirmacoes_pendentes"][0]["id"]
+    modelo.roteiro = [texto("pronto")]
+    assert responder(cliente, sessao, pendente).status_code == 200
+    modelo.roteiro = [transferir("visitantes"), autorizar, falha_429()]
+
+    resposta = mensagem(cliente, sessao)
+
+    assert resposta.status_code == 200
+    assert resposta.json()["resposta"] == (
+        f"A entrada de Joana Ribeiro em {DATA} já estava autorizada."
+    )
+
+
+def test_tool_que_falha_na_retomada_avisa_que_a_confirmacao_nao_vale_mais(
+    cliente, modelo, monkeypatch, caplog
+):
+    sessao, pendente = pedir_salao(cliente, modelo)
+
+    def quebrar(*argumentos, **nomeados):
+        raise RuntimeError("banco indisponível")
+
+    monkeypatch.setattr("aurora.dominio.condominio.Condominio.reservar", quebrar)
+    modelo.roteiro = [texto("pronto")]
+
+    resposta = responder(cliente, sessao, pendente)
+
+    assert resposta.status_code == 500
+    assert resposta.json()["detail"] == CONFIRMACAO_PERDIDA
+    assert "banco indisponível" not in resposta.text
+    assert "falhou" in caplog.text
+    assert reservas_do_salao(cliente) == []
+    assert responder(cliente, sessao, pendente).status_code == 409
