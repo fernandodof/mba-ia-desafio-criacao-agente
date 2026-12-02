@@ -21,7 +21,8 @@ from ..agentes.assistente import criar_assistente
 from ..agentes.confirmacoes import foi_retomada, pendencias, resposta_do_morador
 from ..agentes.modelos import criar_modelo
 from ..dominio.condominio import Condominio
-from .conversa import executar_turno
+from .conversa import RESPOSTA_DE_FALHA, executar_turno
+from .falhas import SEM_RESPOSTA_DO_MODELO, texto_das_acoes
 
 
 log = logging.getLogger(__name__)
@@ -105,8 +106,19 @@ def criar_app(
 
     async def conversar(session_id: str, conteudo: types.Content) -> Resposta:
         """Roda um turno e lista o que ficou pendente. Exige a trava da sessão."""
-        texto = await executar_turno(app.state.runner, session_id, conteudo)
+        turno = await executar_turno(app.state.runner, session_id, conteudo)
         sessao = await buscar_sessao(session_id)
+        texto = turno.texto
+        if turno.falhou:
+            # O que as tools já fizeram vale mesmo sem a resposta do modelo: o texto
+            # sai do resultado delas.
+            feito = texto_das_acoes(sessao.events)
+            if feito:
+                texto = feito
+            elif turno.excecao:
+                raise HTTPException(503, SEM_RESPOSTA_DO_MODELO)
+            else:
+                texto = f"{texto}\n\n{RESPOSTA_DE_FALHA}".strip()
         return Resposta(
             resposta=texto,
             confirmacoes_pendentes=[asdict(p) for p in pendencias(sessao.events)],

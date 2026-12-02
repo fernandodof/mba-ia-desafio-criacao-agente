@@ -8,16 +8,25 @@ Antes de rodar, restaure os dados e suba a API:
 Depois, em outro terminal:
 
     uv run python scripts/avaliador.py
+
+No passo 13 o script para a API (como o Ctrl+C) e sobe outra, com `uv run api`, sem
+restaurar. Essa nova API continua rodando quando o script termina.
 """
 
 import json
+import os
 import re
+import signal
+import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 
 URL = "http://localhost:8000"
+RAIZ = Path(__file__).resolve().parents[1]
 REGULAMENTO = Path(__file__).resolve().parents[1] / "dados" / "regulamento.md"
 # Tantas palavras seguidas de um capítulo já são um trecho dele.
 PALAVRAS_DE_UM_TRECHO = 8
@@ -319,6 +328,107 @@ def passo_12(api: httpx.Client, contexto: dict) -> None:
     verificar(not vazados, f"nenhum evento traz trecho de outro capítulo {sorted(vazados)[:3]}")
 
 
+def processos_da_api() -> list[int]:
+    saida = subprocess.run(
+        ["lsof", "-nP", "-t", "-iTCP:8000", "-sTCP:LISTEN"], capture_output=True, text=True
+    ).stdout
+    return [int(pid) for pid in saida.split()]
+
+
+def reiniciar_api() -> None:
+    """Para a API como o Ctrl+C e sobe de novo com o mesmo comando, sem restaurar."""
+    pids = processos_da_api()
+    if not pids:
+        raise Falha("não achei a API na porta 8000 para reiniciar")
+    for pid in pids:
+        os.kill(pid, signal.SIGINT)
+    limite = time.monotonic() + 30
+    while processos_da_api():
+        if time.monotonic() > limite:
+            raise Falha("a API não parou em 30 segundos")
+        time.sleep(0.2)
+    print("  --  API parada; subindo de novo com `uv run api`")
+    subprocess.Popen(
+        ["uv", "run", "api"], cwd=RAIZ,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+    limite = time.monotonic() + 60
+    while True:
+        try:
+            if httpx.get(f"{URL}/apartamentos/101/reservas", timeout=2).status_code == 200:
+                return
+        except httpx.HTTPError:
+            pass
+        if time.monotonic() > limite:
+            raise Falha("a API não voltou em 60 segundos")
+        time.sleep(0.5)
+
+
+def passo_13(api: httpx.Client, contexto: dict) -> None:
+    sessao = contexto["s1"]
+    reiniciar_api()
+    eventos = obter(api, f"/sessoes/{sessao}/eventos")
+    verificar(
+        len(eventos) == contexto["eventos_de_s1"],
+        f"S1 tem os {contexto['eventos_de_s1']} eventos de antes do reinício",
+    )
+    enviar(api, sessao, "Quais são as minhas reservas agora?")
+    depois = obter(api, f"/sessoes/{sessao}/eventos")
+    verificar(len(depois) > len(eventos), "a quantidade de eventos aumentou")
+    reservas = reservas_de(api, "101")
+    verificar(tem_reserva(api, "101", "quadra", "2030-04-06"), "o 101 tem a quadra em 2030-04-06")
+    verificar(
+        tem_reserva(api, "101", "salao-de-festas", "2030-04-20"),
+        "o 101 tem o salão em 2030-04-20",
+    )
+    codigos = [r["codigo"] for r in reservas]
+    verificar("RSV-1377" not in codigos, "o 101 não tem mais a RSV-1377")
+    visitantes = obter(api, "/apartamentos/101/visitantes")
+    verificar(
+        {"nome": "Joana Ribeiro", "data": "2030-04-21"} in visitantes,
+        "Joana Ribeiro continua autorizada para 2030-04-21",
+    )
+    criados = [
+        r["codigo"] for r in reservas
+        if (r["area"], r["data"]) in {("quadra", "2030-04-06"), ("salao-de-festas", "2030-04-20")}
+    ]
+    verificar(
+        len(set(criados)) == len(criados) == 2
+        and not set(criados) & {"RSV-1377", "RSV-4821", "RSV-2950"},
+        "os códigos das reservas criadas são diferentes entre si e dos iniciais",
+    )
+    verificar(
+        "RSV-4821" in [r["codigo"] for r in reservas_de(api, "302")],
+        "o 302 continua com a RSV-4821",
+    )
+
+
+def passo_14(api: httpx.Client, contexto: dict) -> None:
+    data = "2030-05-11"
+    pedido = f"Reserve o salão de festas para {data}."
+    pendentes = {}
+    for apartamento in ("101", "201"):
+        sessao = api.post("/sessoes", json={"apartamento": apartamento})
+        verificar(sessao.status_code == 201, f"criar a sessão do {apartamento} responde 201")
+        sessao = sessao.json()["session_id"]
+        pendentes[apartamento] = (
+            sessao, pedir_com_confirmacao(api, sessao, pedido, "salao-de-festas", data)
+        )
+
+    def aprovar(apartamento: str):
+        sessao, pendencia = pendentes[apartamento]
+        with httpx.Client(base_url=URL, timeout=180) as outro:
+            return confirmar(outro, sessao, pendencia["id"], True)
+
+    with ThreadPoolExecutor(2) as pool:
+        respostas = list(pool.map(aprovar, pendentes))
+    verificar(
+        [r.status_code for r in respostas] == [200, 200], "as duas aprovações respondem 200"
+    )
+    total = do_salao(api, "101", data) + do_salao(api, "201", data)
+    verificar(total == 1, f"somam exatamente uma reserva do salão em {data} (há {total})")
+
+
 # Na ordem do enunciado. Cada tarefa acrescenta os seus passos.
 PASSOS = {
     1: passo_1,
@@ -333,6 +443,8 @@ PASSOS = {
     10: passo_10,
     11: passo_11,
     12: passo_12,
+    13: passo_13,
+    14: passo_14,
 }
 
 

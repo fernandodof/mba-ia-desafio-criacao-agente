@@ -59,8 +59,8 @@ Os especialistas por transferência não transferem (`disallow_transfer_to_paren
 - Visitante duplicado (mesmo apartamento, nome e data): recusado, com restrição única no banco.
 - Mensagem nova com confirmação pendente: aceita, e a confirmação continua pendente.
 - Pedido idêntico a uma confirmação já pendente na sessão: a tool responde "já aguardando sua confirmação" e não cria outra.
-- Falha do modelo (como 429): novas tentativas com espera; se a ação já foi executada, `200` com texto montado pelo código a partir do resultado da tool.
-- Falha, resposta cortada ou vazia dentro da consulta ao regulamento: a tool devolve um aviso de falha e o log registra o motivo. O turno responde `200` se a chamada seguinte do coordenador funcionar; se o modelo falhar também ali, `500` (T8).
+- Falha do modelo (como 429): novas tentativas com espera (6 tentativas, até 60 s). Se o 429 persistir e uma tool já tiver agido no turno (reserva, cancelamento, autorização ou recusa), `200` com texto montado pelo código a partir do resultado da tool (`aurora/api/falhas.py`). Se nada foi feito, `503` e a sessão segue usável. Resposta de erro do modelo (`error_code`) sem ação feita: `200` com o aviso genérico.
+- Falha, resposta cortada ou vazia dentro da consulta ao regulamento: a tool devolve um aviso de falha e o log registra o motivo. O turno responde `200` se a chamada seguinte do coordenador funcionar; se o modelo falhar também ali, vale a regra acima: `200` com o resultado da ação, ou `503`.
 - Dúvida sobre o regulamento junto de reserva ou visitante: depois de consultar, o coordenador não transfere; responde a dúvida e pede o restante em outra mensagem.
 - Chamada inválida do coordenador (pergunta que não é texto, destino inexistente): a tool não roda e devolve o motivo. Não conta como consulta.
 
