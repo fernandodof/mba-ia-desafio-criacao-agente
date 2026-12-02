@@ -1,6 +1,6 @@
 # Plano de implementação
 
-Enunciado original: [enunciado.md](enunciado.md). O `README.md` da raiz só é substituído na T9.
+Enunciado original: [enunciado.md](enunciado.md). O `README.md` da raiz é o da entrega; o checklist dos critérios está em [checklist.md](checklist.md).
 
 ## Decisões
 
