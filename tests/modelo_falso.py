@@ -10,7 +10,8 @@ from google.genai import types
 class ModeloFalso(BaseLlm):
     """Devolve o roteiro em ordem, um item por chamada ao modelo.
 
-    O item é uma parte, uma lista de partes ou um LlmResponse pronto.
+    O item é uma parte, uma lista de partes, um LlmResponse pronto ou uma exceção,
+    que é lançada.
     """
 
     model: str = "modelo-falso"
@@ -22,6 +23,8 @@ class ModeloFalso(BaseLlm):
         self.instrucoes.append(str(llm_request.config.system_instruction))
         item = self.roteiro.pop(0)
         await asyncio.sleep(self.atraso)
+        if isinstance(item, Exception):
+            raise item
         if isinstance(item, LlmResponse):
             yield item
             return

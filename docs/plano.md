@@ -22,7 +22,7 @@ Enunciado original: [enunciado.md](enunciado.md). O `README.md` da raiz só é s
 | `visitantes` | subagente com transferência | idem |
 | `regulamento` | `AgentTool` do coordenador | o capítulo consultado fica fora da sessão; só a resposta volta |
 
-Os especialistas por transferência não transferem (`disallow_transfer_to_parent` e `disallow_transfer_to_peers`), e cada mensagem nova volta ao coordenador. Decidido na revisão da T5, no lugar das transferências padrão: com transferência em volta de uma confirmação, a aprovação respondia `200` sem executar, ou a pendência se perdia. Custos: uma chamada a mais por turno, e um pedido com dois assuntos pode exigir outra mensagem. O especialista de regulamento usa uma tool que devolve um capítulo por vez, escolhido a partir do índice de títulos.
+Os especialistas por transferência não transferem (`disallow_transfer_to_parent` e `disallow_transfer_to_peers`), e cada mensagem nova volta ao coordenador. Decidido na revisão da T5, no lugar das transferências padrão: com transferência em volta de uma confirmação, a aprovação respondia `200` sem executar, ou a pendência se perdia. Custos: uma chamada a mais por turno, e um pedido com dois assuntos pode exigir outra mensagem. O especialista de regulamento usa uma tool que devolve um capítulo por vez, escolhido a partir do índice de títulos, até três por consulta, com até duas consultas por turno.
 
 ### Persistência
 
@@ -43,7 +43,12 @@ Os especialistas por transferência não transferem (`disallow_transfer_to_paren
    A API devolve `409` para qualquer id não pendente **antes** de chamar o Runner, com uma trava por sessão. Cada gravação leva o id da chamada da tool, único por sessão.
 2. **Apartamento.** Nenhuma tool recebe apartamento; todas leem do state da sessão e filtram por ele. A consulta de disponibilidade devolve só livre ou ocupada.
 3. **Reinício.** Dados e sessões em disco.
-4. **Regulamento.** Isolamento pelo `AgentTool`; o coordenador não recebe o texto.
+4. **Regulamento.** Isolamento pelo `AgentTool`, que roda o especialista em uma sessão em memória, descartada no fim; só a resposta volta. O coordenador não recebe o texto. Travas em código:
+   - por consulta, até três capítulos e seis chamadas ao modelo;
+   - por turno, até duas consultas, o que dá no máximo seis capítulos lidos;
+   - por turno, as respostas podem copiar até 130 palavras do regulamento (contadas em sequências de seis ou mais). Acima disso, só passa a cópia que vem toda de um mesmo artigo (o maior tem 165); a resposta que estouraria é trocada por um aviso, antes de voltar à sessão.
+
+   A última trava limita o volume, não o assunto: um artigo ou um trecho curto de outro assunto ainda passaria, e contra isso há só a instrução. Dois artigos citados por inteiro que somem mais de 130 palavras são recusados, mesmo que a pergunta peça os dois.
 5. **Disputa.** Índice único parcial em `(area, data)` para reservas ativas. Cancelamento lógico, para um código nunca se repetir.
 
 ### Casos de borda
@@ -55,6 +60,9 @@ Os especialistas por transferência não transferem (`disallow_transfer_to_paren
 - Mensagem nova com confirmação pendente: aceita, e a confirmação continua pendente.
 - Pedido idêntico a uma confirmação já pendente na sessão: a tool responde "já aguardando sua confirmação" e não cria outra.
 - Falha do modelo (como 429): novas tentativas com espera; se a ação já foi executada, `200` com texto montado pelo código a partir do resultado da tool.
+- Falha, resposta cortada ou vazia dentro da consulta ao regulamento: a tool devolve um aviso de falha e o log registra o motivo. O turno responde `200` se a chamada seguinte do coordenador funcionar; se o modelo falhar também ali, `500` (T8).
+- Dúvida sobre o regulamento junto de reserva ou visitante: depois de consultar, o coordenador não transfere; responde a dúvida e pede o restante em outra mensagem.
+- Chamada inválida do coordenador (pergunta que não é texto, destino inexistente): a tool não roda e devolve o motivo. Não conta como consulta.
 
 ## Tarefas
 
@@ -90,26 +98,32 @@ Levantados em 2026-11-30 com um modelo falso, sem chave, em Python 3.14. O que f
 - No 2.15.1, transferência no mesmo turno de uma confirmação, ou na retomada dela, faz a tool não rodar. A rota de confirmações responde `500` se a tool não for retomada.
 - Só vira pendência a chamada `adk_request_confirmation` marcada em `long_running_tool_ids`, o que exclui chamadas inventadas pelo modelo.
 - A trava por `sessao.id` existe desde a T4, na rota de mensagens. A rota de confirmações usa a mesma, com a checagem de pendentes dentro dela.
-- Cada turno tem limite de 15 chamadas ao modelo; sem ele, agentes que se transferem em ciclo consumiriam a cota.
+- Cada turno tem limite de 15 chamadas ao modelo, sem contar as de dentro do `AgentTool`; sem ele, agentes que se transferem em ciclo consumiriam a cota. Com as consultas ao regulamento, o máximo é 27.
 - `get_session` ignora espaços em volta do id. A trava por sessão e a checagem de pendências usam `sessao.id`, não o parâmetro da URL.
 - Os limites do nível gratuito não são publicados; conferir no AI Studio.
 - Observado em 2026-11-30: 500 requisições por dia no `gemini-3.5-flash-lite`, no nível gratuito. Uma rodada do script usa algumas dezenas.
 - Observado em 2026-11-30: 15 requisições por minuto no `gemini-3.5-flash-lite`, no nível gratuito. As novas tentativas com espera foram antecipadas da T8 para a T4.
+- No 2.15.1, o `AgentTool` entrega ao agente interno só o argumento `request`, sem o histórico, e devolve o texto da última resposta. O agente interno herda o `RunConfig`, mas cada execução conta o limite de chamadas à parte, e o `state` `temp:` dele não volta ao agente que chamou.
+- No agente interno, um erro que vem como resposta (`error_code`) vira o resultado da tool; uma exceção, como o 429 da API, sobe e derrubaria o turno. Por isso há `after_model_callback` no especialista e `on_tool_error_callback` no coordenador.
 
-## Instrução sobre outro assunto (T6)
+## O passo 11 e o histórico dos especialistas
 
-Observado em 2026-12-01, com `gemini-3.5-flash-lite`. Os especialistas tinham a regra "Se parte do pedido não for sobre reservas (ou visitantes), peça ao morador que a envie em outra mensagem". No passo 11, depois de uma conversa sobre reservas, o especialista de visitantes não pediu a autorização: listou os visitantes e pediu que as "reservas" viessem em outra mensagem.
+Observado em 2026-12-01, com `gemini-3.5-flash-lite`. Em algumas rodadas, depois de uma conversa sobre reservas, o especialista de visitantes não pedia a autorização: listava os visitantes e respondia a um pedido antigo.
 
-Repetindo essa chamada ao modelo com o mesmo histórico:
+O ADK entrega ao especialista as falas dos outros agentes como mensagens de usuário, e o relato da transferência vem depois da fala do morador. Repetindo a chamada com o histórico de uma rodada que falhou:
 
-| Instrução do especialista de visitantes | Chamou `autorizar_visitante` |
+| Pedido ao modelo | Chamou `autorizar_visitante` |
 |---|---|
-| com a regra | 0 de 5 |
-| regra reescrita para "a última mensagem do morador" | 0 de 4 |
-| com a regra, sem os relatos de transferência no histórico | 0 de 5 |
-| sem a regra | 5 de 5 |
+| como o ADK monta | 0 de 5 |
+| com a instrução "as mensagens anteriores já foram respondidas" | 0 de 5 |
+| sem o relato das transferências | 5 de 5 |
+| com a fala do morador movida para o fim | 5 de 5 |
+| só com o turno atual | 5 de 5 |
+| com as falas dos outros agentes como turnos do modelo | 5 de 5 |
 
-A regra saiu dos dois especialistas e não deve voltar. Sem ela, em 4 repetições de um pedido com reserva e visitante, a resposta após a aprovação pediu a reserva em outra mensagem 3 vezes; na outra, o modelo chamou a tool de listagem. No de reservas, o pedido logo depois de uma autorização chamou a tool certa em 5 de 5, com e sem a regra.
+Os especialistas passaram a receber o pedido sem o relato das transferências e sem o que outros agentes disseram depois da última fala do morador (`aurora/agentes/historico.py`). O resto do histórico continua, vale também na retomada de uma confirmação, e a sessão não muda. Com ela, a chamada deu certo em 15 de 15, sobre o histórico de cinco rodadas. O filtro depende do formato do relato no 2.15.1; os testes passam pelo ADK e falham se ele mudar.
+
+Antes disso, na T6, saiu dos dois especialistas a regra "se parte do pedido não for sobre reservas (ou visitantes), peça outra mensagem", que não deve voltar: em outro histórico, a chamada foi de 0 em 5 com ela para 5 em 5 sem ela, mas só retirá-la não bastou. A tabela registrada na T6 tinha uma linha inválida ("com a regra, sem os relatos de transferência: 0 de 5"): o teste não chegava a alterar o pedido.
 
 ## Resultado do spike (T1)
 
