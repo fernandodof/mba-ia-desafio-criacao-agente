@@ -12,13 +12,16 @@ from google.genai import errors, types
 from modelo_falso import ModeloFalso, chamada, texto, transferir
 
 from aurora import config
-from aurora.agentes.guardas import CONSULTAS_POR_TURNO, tratar_falha_da_consulta
+from aurora.agentes.guardas import (
+    CONSULTAS_POR_TURNO,
+    EXTENSA,
+    PALAVRAS_COPIADAS_POR_TURNO,
+    tratar_falha_da_consulta,
+)
 from aurora.agentes.regulamento import (
     CAPITULOS_POR_PERGUNTA,
     CHAMADAS_AO_MODELO_POR_PERGUNTA,
-    EXTENSA,
     FALHA,
-    PALAVRAS_COPIADAS_POR_RESPOSTA,
 )
 from aurora.api.app import criar_app
 from aurora.dominio.modelos import EntradaInvalida
@@ -261,7 +264,8 @@ def test_numero_errado_vira_resposta_da_tool(cliente, modelos, numero):
 
 def artigo(regulamento, capitulo, numero):
     partes = re.split(r"(?m)^(?=\*\*Art\.)", regulamento.capitulo(capitulo).texto)
-    return next(p.strip() for p in partes if p.startswith(f"**Art. {numero}."))
+    marca = f"{numero}" if str(numero).endswith("º") else f"{numero}."
+    return next(p.strip() for p in partes if p.startswith(f"**Art. {marca}"))
 
 
 def respostas_de(eventos, tool):
@@ -349,27 +353,103 @@ def test_so_a_consulta_ao_regulamento_tem_a_falha_tratada():
 
 
 @pytest.mark.parametrize(
-    "resposta",
+    ("resposta", "registro"),
     [
-        LlmResponse(error_code="MALFORMED_FUNCTION_CALL", error_message="interno"),
-        LlmResponse(),
-        LlmResponse(content=types.Content(role="model", parts=[])),
-        texto("   "),
-        types.Part(text="rascunho", thought=True),
-        LlmResponse(
+        (LlmResponse(error_code="MALFORMED_FUNCTION_CALL", error_message="interno"),
+         "erro do modelo no regulamento"),
+        (LlmResponse(), "respondeu vazio"),
+        (LlmResponse(content=types.Content(role="model", parts=[])), "respondeu vazio"),
+        (texto("   "), "respondeu vazio"),
+        (types.Part(text="rascunho", thought=True), "respondeu vazio"),
+        (LlmResponse(
             error_code="MAX_TOKENS",
             error_message="interno",
             content=types.Content(role="model", parts=[texto("resposta cortada ao")]),
-        ),
+         ), "erro do modelo no regulamento"),
     ],
     ids=["erro", "sem conteúdo", "sem partes", "em branco", "só pensamento", "erro com texto"],
 )
-def test_resposta_ruim_do_especialista_vira_falha(cliente, modelos, caplog, resposta):
+def test_resposta_ruim_do_especialista_vira_falha(
+    cliente, modelos, caplog, resposta, registro
+):
     _, eventos = rodar(cliente, modelos, [consulta(), texto("ok")], [resposta])
 
     assert respostas_de(eventos, "regulamento") == [{"result": FALHA}]
     assert "interno" not in json.dumps(eventos)
-    assert "regulamento" in caplog.text
+    assert registro in caplog.text
+
+
+def como_o_gemini_entrega(frase, motivo):
+    """A resposta convertida pelo ADK, como chega do modelo de verdade."""
+    candidato = types.Candidate(
+        content=types.Content(role="model", parts=[texto(frase)]), finish_reason=motivo
+    )
+    return LlmResponse.create(types.GenerateContentResponse(candidates=[candidato]))
+
+
+@pytest.mark.parametrize("motivo", ["MAX_TOKENS", "SAFETY", "RECITATION"])
+def test_resposta_cortada_vira_falha(cliente, modelos, caplog, motivo):
+    cortada = como_o_gemini_entrega("Aos domingos a piscina funciona das 9h as", motivo)
+
+    _, eventos = rodar(cliente, modelos, [consulta(), texto("ok")], [cortada])
+
+    assert respostas_de(eventos, "regulamento") == [{"result": FALHA}]
+    assert "resposta do regulamento cortada" in caplog.text
+
+
+def test_resposta_completa_passa(cliente, modelos):
+    completa = como_o_gemini_entrega(RESPOSTA, "STOP")
+
+    _, eventos = rodar(cliente, modelos, [consulta(), texto("ok")], [completa])
+
+    assert respostas_de(eventos, "regulamento") == [{"result": RESPOSTA}]
+
+
+def test_o_limite_de_chamadas_vale_por_consulta(cliente, modelos):
+    session_id = nova_sessao(cliente)
+    ler = chamada("consultar_capitulo", numero=PISCINA)
+
+    for _ in range(CHAMADAS_AO_MODELO_POR_PERGUNTA):
+        _, eventos = rodar(
+            cliente, modelos, [consulta(), texto("ok")], [ler, texto(RESPOSTA)], session_id
+        )
+
+    respostas = respostas_de(eventos, "regulamento")
+    assert respostas == [{"result": RESPOSTA}] * CHAMADAS_AO_MODELO_POR_PERGUNTA
+
+
+@pytest.mark.parametrize("invalidas", [1, CONSULTAS_POR_TURNO])
+def test_chamada_invalida_nao_conta_como_consulta(cliente, modelos, invalidas):
+    erradas = [chamada("regulamento", pergunta="piscina") for _ in range(invalidas)]
+
+    _, eventos = rodar(
+        cliente, modelos, [erradas, consulta(), consulta(), texto("ok")],
+        [texto(RESPOSTA)] * CONSULTAS_POR_TURNO,
+    )
+
+    assert len(modelos["regulamento"].pedidos) == CONSULTAS_POR_TURNO
+
+
+def test_chamada_invalida_nao_impede_a_transferencia(cliente, modelos):
+    modelos["reservas"].roteiro = [texto("reservado")]
+
+    corpo, _ = rodar(
+        cliente, modelos,
+        [chamada("regulamento", pergunta="piscina"), transferir("reservas")],
+    )
+
+    assert corpo["resposta"] == "reservado"
+
+
+def test_depois_de_consulta_que_falhou_tambem_nao_transfere(cliente, modelos):
+    corpo, eventos = rodar(
+        cliente, modelos, [consulta(), transferir("reservas"), texto("ok")],
+        [TimeoutError("x")],
+    )
+
+    assert corpo["resposta"] == "ok"
+    assert modelos["reservas"].pedidos == []
+    assert respostas_de(eventos, "transfer_to_agent")[0]["status"] == "transferencia_recusada"
 
 
 def test_especialista_que_so_consulta_e_cortado(cliente, modelos):
@@ -439,7 +519,93 @@ def test_conta_as_palavras_copiadas(regulamento):
 def test_nenhum_capitulo_cabe_inteiro_na_resposta(regulamento):
     for capitulo in regulamento.capitulos:
         copiadas = regulamento.palavras_copiadas(capitulo.texto)
-        assert copiadas > PALAVRAS_COPIADAS_POR_RESPOSTA, capitulo.titulo
+        assert copiadas > PALAVRAS_COPIADAS_POR_TURNO, capitulo.titulo
+        assert not regulamento.copia_de_um_so_artigo(capitulo.texto), capitulo.titulo
+
+
+def test_todo_artigo_citado_sozinho_e_de_um_so_artigo(regulamento):
+    for capitulo in regulamento.capitulos:
+        for trecho in re.split(r"(?m)^(?=\*\*Art\.)", capitulo.texto)[1:]:
+            assert regulamento.copia_de_um_so_artigo(trecho), trecho[:20]
+
+
+def comeco(texto_do_artigo, palavras):
+    return " ".join(re.findall(r"\w+", texto_do_artigo)[:palavras])
+
+
+@pytest.mark.parametrize(("a_mais", "aceita"), [(0, True), (1, False)])
+def test_limite_exato_para_copia_de_mais_de_um_artigo(
+    cliente, modelos, regulamento, a_mais, aceita
+):
+    limite = 130  # o valor registrado em docs/plano.md
+    primeiro = comeco(artigo(regulamento, 2, "9º"), 80)
+    segundo = comeco(artigo(regulamento, 4, 26), limite - 80 + a_mais)
+    resposta = f"{primeiro}\n\n{segundo}"
+    assert regulamento.palavras_copiadas(resposta) == limite + a_mais
+
+    _, eventos = rodar(cliente, modelos, [consulta(), texto("ok")], [texto(resposta)])
+
+    esperado = resposta if aceita else EXTENSA
+    assert respostas_de(eventos, "regulamento") == [{"result": esperado}]
+
+
+def metades_do_ultimo_capitulo(regulamento):
+    """Duas respostas que cabem no limite sozinhas e, juntas, são o capítulo."""
+    primeira = "\n".join(artigo(regulamento, 14, n) for n in (93, 94))
+    segunda = "\n".join(artigo(regulamento, 14, n) for n in (95, 96))
+    for metade in (primeira, segunda):
+        assert regulamento.palavras_copiadas(metade) <= PALAVRAS_COPIADAS_POR_TURNO
+    return primeira, segunda
+
+
+@pytest.mark.parametrize("juntas", [True, False], ids=["paralelas", "em sequência"])
+def test_o_limite_de_copia_soma_as_consultas_do_turno(
+    cliente, modelos, regulamento, juntas
+):
+    primeira, segunda = metades_do_ultimo_capitulo(regulamento)
+    pedidas = [[consulta(), consulta()]] if juntas else [consulta(), consulta()]
+
+    _, eventos = rodar(
+        cliente, modelos, [*pedidas, texto("ok")], [texto(primeira), texto(segunda)]
+    )
+
+    resultados = [r["result"] for r in respostas_de(eventos, "regulamento")]
+    assert resultados.count(EXTENSA) == 1
+    gravado = "\n".join(textos_de(eventos))
+    assert (primeira in gravado) != (segunda in gravado)
+    assert "temp:" not in json.dumps(eventos)
+
+
+def test_a_soma_de_copias_recomeca_no_turno_seguinte(cliente, modelos, regulamento):
+    primeira, segunda = metades_do_ultimo_capitulo(regulamento)
+    session_id = nova_sessao(cliente)
+    rodar(cliente, modelos, [consulta(), texto("ok")], [texto(primeira)], session_id)
+
+    _, eventos = rodar(
+        cliente, modelos, [consulta(), texto("ok")], [texto(segunda)], session_id
+    )
+
+    assert respostas_de(eventos, "regulamento")[-1] == {"result": segunda}
+
+
+def test_resposta_recusada_nao_entra_na_soma(cliente, modelos, regulamento):
+    despejo = regulamento.capitulo(PISCINA).texto
+    curta = artigo(regulamento, 4, 22)
+
+    _, eventos = rodar(
+        cliente, modelos, [consulta(), consulta(), texto("ok")],
+        [texto(despejo), texto(curta)],
+    )
+
+    assert respostas_de(eventos, "regulamento") == [{"result": EXTENSA}, {"result": curta}]
+
+
+def test_dois_artigos_longos_juntos_sao_recusados(cliente, modelos, regulamento):
+    juntos = artigo(regulamento, 4, 22) + "\n" + artigo(regulamento, 4, 26)
+
+    _, eventos = rodar(cliente, modelos, [consulta(), texto("ok")], [texto(juntos)])
+
+    assert respostas_de(eventos, "regulamento") == [{"result": EXTENSA}]
 
 
 @pytest.mark.parametrize("deformar", [str, str.upper], ids=["literal", "reformatado"])
@@ -455,7 +621,10 @@ def test_resposta_que_despeja_o_regulamento_e_recusada(
     assert not [t for t in trechos(regulamento.capitulos) if t.lower() in gravado]
 
 
-@pytest.mark.parametrize(("capitulo", "numero"), [(4, 22), (4, 26), (6, 40)])
+@pytest.mark.parametrize(
+    ("capitulo", "numero"),
+    [(4, 22), (4, 26), (6, 40), (2, "8º"), (2, "9º"), (2, 10), (13, 88)],
+)
 def test_citar_um_artigo_e_permitido(cliente, modelos, regulamento, capitulo, numero):
     citacao = artigo(regulamento, capitulo, numero)
 

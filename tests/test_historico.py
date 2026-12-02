@@ -133,6 +133,36 @@ def test_tambem_vale_depois_da_confirmacao(cliente, modelos):
     assert not [t for t in textos(depois) if "`transfer_to_agent`" in t]
 
 
+def test_vale_tambem_na_segunda_chamada_do_especialista(cliente, modelos):
+    _, _, enviar = conversa_com_dois_assuntos(cliente, modelos, texto("ok"))
+    modelos["visitantes"].pedidos.clear()
+
+    enviar(
+        "Quem está autorizado?", "visitantes",
+        chamada("listar_meus_visitantes"), texto("ninguém"), fala="Um momento.",
+    )
+
+    segunda = modelos["visitantes"].pedidos[1]
+    assert segunda[-1].parts[0].function_response.name == "listar_meus_visitantes"
+    assert not [t for t in textos(segunda) if "Um momento." in t]
+
+
+def test_na_retomada_a_fala_do_coordenador_continua_fora(cliente, modelos):
+    session_id, _, enviar = conversa_com_dois_assuntos(cliente, modelos, texto("ok"))
+    autorizar = chamada("autorizar_visitante", nome="Joana", data="2030-04-21")
+    corpo = enviar("Libere a Joana.", "visitantes", autorizar, fala="Um momento.")
+    modelos["visitantes"].roteiro = [texto("autorizada")]
+
+    cliente.post(
+        f"/sessoes/{session_id}/confirmacoes",
+        json={"id": corpo["confirmacoes_pendentes"][0]["id"], "confirmado": True},
+    )
+
+    depois = modelos["visitantes"].pedidos[-1]
+    assert depois[-1].parts[0].function_response.name == "autorizar_visitante"
+    assert not [t for t in textos(depois) if "Um momento." in t]
+
+
 def test_a_sessao_guarda_as_transferencias(cliente, modelos):
     session_id, _, _ = conversa_com_dois_assuntos(cliente, modelos, texto("ok"))
 

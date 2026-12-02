@@ -7,6 +7,7 @@ from pathlib import Path
 from .modelos import EntradaInvalida
 
 _CABECALHO = re.compile(r"^## Capítulo [IVXLC]+: (.+)$", re.MULTILINE)
+_INICIO_DE_ARTIGO = re.compile(r"^(?=\*\*Art\. )", re.MULTILINE)
 
 # Tantas palavras seguidas iguais às do regulamento contam como cópia.
 PALAVRAS_POR_TRECHO = 6
@@ -43,6 +44,11 @@ class Regulamento:
         self._trechos = {
             trecho for c in self.capitulos for trecho in _trechos(_palavras(c.texto))
         }
+        self._trechos_por_artigo = [
+            set(_trechos(_palavras(artigo)))
+            for c in self.capitulos
+            for artigo in _INICIO_DE_ARTIGO.split(c.texto)[1:]  # [0] é o cabeçalho
+        ]
 
     def indice(self) -> str:
         """Só os títulos, um por linha."""
@@ -58,6 +64,11 @@ class Regulamento:
             if trecho in self._trechos:
                 copiadas.update(range(inicio, inicio + PALAVRAS_POR_TRECHO))
         return len(copiadas)
+
+    def copia_de_um_so_artigo(self, texto: str) -> bool:
+        """Tudo o que o texto copia do regulamento cabe em um mesmo artigo?"""
+        copiados = set(_trechos(_palavras(texto))) & self._trechos
+        return any(copiados <= artigo for artigo in self._trechos_por_artigo)
 
     def capitulo(self, numero: int) -> Capitulo:
         # O argumento vem do modelo: confere o tipo antes de usar como posição.

@@ -46,9 +46,9 @@ Os especialistas por transferência não transferem (`disallow_transfer_to_paren
 4. **Regulamento.** Isolamento pelo `AgentTool`, que roda o especialista em uma sessão em memória, descartada no fim; só a resposta volta. O coordenador não recebe o texto. Travas em código:
    - por consulta, até três capítulos e seis chamadas ao modelo;
    - por turno, até duas consultas, o que dá no máximo seis capítulos lidos;
-   - a resposta que copia mais de 130 palavras do regulamento (contadas em sequências de seis ou mais) é trocada por um aviso, antes de voltar à sessão.
+   - por turno, as respostas podem copiar até 130 palavras do regulamento (contadas em sequências de seis ou mais). Acima disso, só passa a cópia que vem toda de um mesmo artigo (o maior tem 165); a resposta que estouraria é trocada por um aviso, antes de voltar à sessão.
 
-   A última trava limita o volume, não o assunto: um trecho curto de outro capítulo ainda passaria, e contra isso há só a instrução.
+   A última trava limita o volume, não o assunto: um artigo ou um trecho curto de outro assunto ainda passaria, e contra isso há só a instrução. Dois artigos citados por inteiro que somem mais de 130 palavras são recusados, mesmo que a pergunta peça os dois.
 5. **Disputa.** Índice único parcial em `(area, data)` para reservas ativas. Cancelamento lógico, para um código nunca se repetir.
 
 ### Casos de borda
@@ -60,9 +60,9 @@ Os especialistas por transferência não transferem (`disallow_transfer_to_paren
 - Mensagem nova com confirmação pendente: aceita, e a confirmação continua pendente.
 - Pedido idêntico a uma confirmação já pendente na sessão: a tool responde "já aguardando sua confirmação" e não cria outra.
 - Falha do modelo (como 429): novas tentativas com espera; se a ação já foi executada, `200` com texto montado pelo código a partir do resultado da tool.
-- Falha ou resposta vazia dentro da consulta ao regulamento: a tool devolve um aviso de falha, o turno responde `200` e o log registra o motivo.
+- Falha, resposta cortada ou vazia dentro da consulta ao regulamento: a tool devolve um aviso de falha e o log registra o motivo. O turno responde `200` se a chamada seguinte do coordenador funcionar; se o modelo falhar também ali, `500` (T8).
 - Dúvida sobre o regulamento junto de reserva ou visitante: depois de consultar, o coordenador não transfere; responde a dúvida e pede o restante em outra mensagem.
-- Chamada inválida do coordenador (pergunta que não é texto, destino inexistente): a tool não roda e devolve o motivo.
+- Chamada inválida do coordenador (pergunta que não é texto, destino inexistente): a tool não roda e devolve o motivo. Não conta como consulta.
 
 ## Tarefas
 

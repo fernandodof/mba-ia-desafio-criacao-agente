@@ -11,7 +11,11 @@ from ..dominio.condominio import Condominio
 from ..dominio.regulamento import Regulamento
 from . import regulamento, reservas, visitantes
 from .contexto import IDENTIDADE
-from .guardas import criar_guarda_das_tools, tratar_falha_da_consulta
+from .guardas import (
+    criar_conferencia_da_copia,
+    criar_guarda_das_tools,
+    tratar_falha_da_consulta,
+)
 from .modelos import criar_modelo
 
 INSTRUCAO = """\
@@ -50,6 +54,7 @@ def criar_assistente(
         tools=[regulamento.criar_tool(texto, modelo("regulamento"))],
         sub_agents=especialistas,
         before_tool_callback=criar_guarda_das_tools([e.name for e in especialistas]),
+        after_tool_callback=criar_conferencia_da_copia(texto),
         on_tool_error_callback=tratar_falha_da_consulta,
     )
     return App(name=config.NOME_APP, root_agent=coordenador)
